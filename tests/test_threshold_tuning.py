@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 
-from bugsentinel.threshold_tuning import select_operating_thresholds, sweep_thresholds
+from bugsentinel.threshold_tuning import (
+    select_multi_operating_points,
+    select_operating_thresholds,
+    sweep_thresholds,
+)
 
 
 def test_sweep_thresholds_returns_expected_columns():
@@ -36,3 +40,18 @@ def test_select_operating_thresholds_controlled_fpr():
     assert result["validation_metrics"]["fpr"] <= 0.02
     assert result["validation_metrics"]["recall"] >= 0.8
     assert len(result["tradeoff_points"]) > 0
+
+
+def test_select_multi_operating_points_ordering():
+    y_val = np.array([0] * 100 + [1] * 20)
+    scores = np.concatenate([np.linspace(0.0, 0.55, 100), np.linspace(0.40, 0.99, 20)])
+    multi = select_multi_operating_points(y_val, scores)
+    pts = multi["operating_points"]
+
+    assert set(pts.keys()) == {"high_recall", "balanced_f1", "high_precision"}
+    assert (
+        pts["high_recall"]["anomaly_threshold"]
+        <= pts["balanced_f1"]["anomaly_threshold"]
+        <= pts["high_precision"]["anomaly_threshold"]
+    )
+    assert pts["high_recall"]["validation_metrics"]["recall"] >= pts["high_precision"]["validation_metrics"]["recall"]

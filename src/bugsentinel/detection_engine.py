@@ -184,9 +184,9 @@ class BaseAnomalyDetector(ABC):
 
     def set_thresholds(self, suspicious_threshold: float, anomaly_threshold: float) -> None:
         """Override decision thresholds (e.g., after validation-set threshold tuning)."""
-        if suspicious_threshold >= anomaly_threshold:
+        if suspicious_threshold > anomaly_threshold:
             raise ValueError(
-                f"suspicious_threshold ({suspicious_threshold}) must be < "
+                f"suspicious_threshold ({suspicious_threshold}) must be <= "
                 f"anomaly_threshold ({anomaly_threshold})."
             )
         self.suspicious_threshold_ = float(suspicious_threshold)  # type: ignore[attr-defined]

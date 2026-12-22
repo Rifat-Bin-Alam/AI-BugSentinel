@@ -370,12 +370,145 @@ def _build_complete_blocks_subset(
     }
 
 
+def _build_full_timeline_subset(
+    session: requests.Session,
+    url: str,
+    raw_dir: Path,
+    stride: int,
+) -> dict[str, Any]:
+    """Extract complete lifecycles across the full 38.7h HDFS_v1 timeline using chronological stride.
+
+    Purely unbiased chronological sampling (every Nth block, no label-conditioned filtering),
+    plus a separate zero-shot stress file for ultra-rare anomaly types missed by the stride.
+    """
+    if stride < 1:
+        raise ValueError(f"stride must be >= 1, got {stride}")
+
+    zip_path = raw_dir / "HDFS_v1.zip"
+    if not zip_path.exists():
+        print(f"Downloading full archive to {zip_path} (~178 MiB)...")
+        resp = _request_with_retry(session, url, stream=True, timeout=180)
+        with zip_path.open("wb") as handle:
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    handle.write(chunk)
+        resp.close()
+    else:
+        print(f"Using cached archive: {zip_path} ({zip_path.stat().st_size / (1024 * 1024):.2f} MiB)")
+
+    labels_path = raw_dir / "anomaly_label.csv"
+    templates_path = raw_dir / "HDFS.log_templates.csv"
+    out_log = raw_dir / f"HDFS_full_timeline_stride{stride}.log"
+    meta_csv = raw_dir / "block_metadata.csv"
+    rare_log = raw_dir / "rare_unseen_blocks.log"
+    rare_csv = raw_dir / "rare_unseen_types.csv"
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        if not labels_path.exists():
+            labels_path.write_bytes(zf.read("preprocessed/anomaly_label.csv"))
+        if not templates_path.exists():
+            templates_path.write_bytes(zf.read("preprocessed/HDFS.log_templates.csv"))
+
+        with zf.open("preprocessed/Event_traces.csv", "r") as trace_f:
+            traces = pd.read_csv(trace_f, usecols=["BlockId", "Label", "Type"])
+
+        traces = traces.reset_index(drop=True)
+        traces["timeline_index"] = traces.index
+        traces["decile"] = pd.qcut(traces["timeline_index"], 10, labels=False).astype(int)
+        traces["anomaly_type"] = (
+            traces["Type"].fillna("").astype(str).str.replace(r"\.0$", "", regex=True)
+        )
+
+        selected_df = traces.iloc[::stride].copy().reset_index(drop=True)
+        selected_df[["BlockId", "timeline_index", "decile", "anomaly_type"]].rename(
+            columns={"BlockId": "entity_id"}
+        ).to_csv(meta_csv, index=False)
+
+        # Identify official anomaly types absent from the stride sample for zero-shot stress test.
+        all_types = set(traces.loc[traces["Label"] == "Fail", "anomaly_type"]) - {""}
+        selected_types = set(selected_df.loc[selected_df["Label"] == "Fail", "anomaly_type"]) - {""}
+        missing_types = sorted(all_types - selected_types)
+        rare_df = traces[
+            (traces["Label"] == "Fail") & (traces["anomaly_type"].isin(missing_types))
+        ].copy()
+        rare_df[["BlockId", "timeline_index", "decile", "anomaly_type"]].rename(
+            columns={"BlockId": "entity_id"}
+        ).to_csv(rare_csv, index=False)
+
+        selected_bytes = {bid.encode("ascii") for bid in selected_df["BlockId"].astype(str)}
+        rare_bytes = {bid.encode("ascii") for bid in rare_df["BlockId"].astype(str)}
+
+        print(
+            f"Selected {len(selected_bytes):,} blocks (stride={stride}) across 10 deciles "
+            f"| {len(selected_types)}/{len(all_types)} anomaly types covered."
+        )
+        print(
+            f"Ultra-rare unseen types ({len(missing_types)}: {missing_types}) -> "
+            f"{len(rare_bytes)} stress-test blocks."
+        )
+        print(f"Streaming full HDFS.log once -> {out_log} ...")
+
+        total_scanned = 0
+        total_written = 0
+        rare_written = 0
+        with (
+            zf.open("HDFS.log", "r") as src,
+            out_log.open("wb") as dst,
+            rare_log.open("wb") as rare_dst,
+        ):
+            for raw_line in src:
+                total_scanned += 1
+                if b"blk_" in raw_line:
+                    text = raw_line.decode("ascii", errors="ignore")
+                    match = BLOCK_ID_RE.search(text)
+                    if match:
+                        bid_b = match.group(1).encode("ascii")
+                        if bid_b in selected_bytes:
+                            dst.write(raw_line)
+                            total_written += 1
+                        if bid_b in rare_bytes:
+                            rare_dst.write(raw_line)
+                            rare_written += 1
+                if total_scanned % 2_000_000 == 0:
+                    print(
+                        f"  Scanned {total_scanned:,} lines | main={total_written:,} | rare={rare_written:,}"
+                    )
+
+    print(
+        f"Done! Scanned {total_scanned:,} lines -> wrote {total_written:,} main lines "
+        f"and {rare_written:,} rare zero-shot stress lines."
+    )
+    return {
+        "log_path": str(out_log),
+        "labels_path": str(labels_path),
+        "templates_path": str(templates_path),
+        "block_metadata_csv": str(meta_csv),
+        "rare_log_path": str(rare_log),
+        "rare_types_csv": str(rare_csv),
+        "stride": stride,
+        "selected_blocks": int(len(selected_bytes)),
+        "total_hdfs_lines_scanned": total_scanned,
+        "lines_written": total_written,
+        "rare_blocks": int(len(rare_bytes)),
+        "rare_lines_written": rare_written,
+        "anomaly_types_in_stride": sorted(selected_types),
+        "anomaly_types_missing_for_zero_shot": missing_types,
+        "output_size_bytes": out_log.stat().st_size,
+        "output_sha256": _sha256_file(out_log),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Download LogHub HDFS_v1 dataset from Zenodo.")
     parser.add_argument("--url", default=DEFAULT_ZENODO_URL)
-    parser.add_argument("--mode", choices=["subset", "full", "complete-blocks"], default="subset")
+    parser.add_argument(
+        "--mode",
+        choices=["subset", "full", "complete-blocks", "full-timeline"],
+        default="subset",
+    )
     parser.add_argument("--max-lines", type=int, default=250_000)
     parser.add_argument("--num-blocks", type=int, default=50_000)
+    parser.add_argument("--stride", type=int, default=8)
     parser.add_argument("--raw-dir", default="data/raw/hdfs_v1")
     parser.add_argument("--sample-dir", default="data/sample")
     parser.add_argument("--also-create-sample", action="store_true")
@@ -388,6 +521,25 @@ def main() -> int:
 
     session = requests.Session()
     session.headers.update({"User-Agent": "BugSentinel-DatasetDownloader/1.0"})
+
+    if args.mode == "full-timeline":
+        info = _build_full_timeline_subset(
+            session=session,
+            url=args.url,
+            raw_dir=raw_dir,
+            stride=args.stride,
+        )
+        manifest = {
+            "source_url": args.url,
+            "dataset": f"LogHub HDFS_v1 (full 38.7h timeline, stride={args.stride})",
+            "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
+            "mode": args.mode,
+            **info,
+        }
+        manifest_path = raw_dir / "full_timeline_manifest.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        print(f"Manifest saved to {manifest_path}")
+        return 0
 
     if args.mode == "complete-blocks":
         info = _build_complete_blocks_subset(

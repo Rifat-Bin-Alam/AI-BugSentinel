@@ -161,3 +161,79 @@ def select_operating_thresholds(
         "tradeoff_points": tradeoff_points,
         "sweep_df": sweep_df,
     }
+
+
+def select_multi_operating_points(
+    y_true_val: np.ndarray,
+    val_scores: np.ndarray,
+    high_recall_max_fpr: float = 0.02,
+    high_precision_min_prec: float = 0.95,
+) -> dict[str, Any]:
+    """Derive 3 documented operating points strictly from validation data.
+
+    - ``high_recall``: maximize Recall subject to ``val_fpr <= high_recall_max_fpr``.
+    - ``balanced_f1``: maximize F1 score on validation.
+    - ``high_precision``: maximize Recall subject to ``val_precision >= high_precision_min_prec``.
+    """
+    sweep_df = sweep_thresholds(y_true_val, val_scores, max_candidates=240)
+
+    # 1. High-recall operating point (controlled FPR cap).
+    hr_pool = sweep_df[sweep_df["fpr"] <= high_recall_max_fpr]
+    if hr_pool.empty:
+        hr_row = sweep_df.sort_values(by=["fpr", "recall"], ascending=[True, False]).iloc[0]
+    else:
+        hr_row = hr_pool.sort_values(
+            by=["recall", "f1_score", "precision"], ascending=False
+        ).iloc[0]
+
+    # 2. Balanced F1 operating point.
+    bf_row = sweep_df.sort_values(
+        by=["f1_score", "recall", "precision"], ascending=False
+    ).iloc[0]
+
+    # 3. High-precision operating point.
+    hp_pool = sweep_df[sweep_df["precision"] >= high_precision_min_prec]
+    if hp_pool.empty:
+        hp_row = sweep_df.sort_values(
+            by=["precision", "f1_score", "recall"], ascending=False
+        ).iloc[0]
+    else:
+        hp_row = hp_pool.sort_values(
+            by=["recall", "precision", "threshold"], ascending=[False, False, False]
+        ).iloc[0]
+
+    def _pack(row: pd.Series, desc: str) -> dict[str, Any]:
+        anom_thr = float(row["threshold"])
+        susp_thr = float(anom_thr * 0.85) if anom_thr > 0 else float(anom_thr - 0.02)
+        if susp_thr >= anom_thr:
+            susp_thr = float(anom_thr - max(abs(anom_thr) * 0.05, 1e-4))
+        return {
+            "description": desc,
+            "anomaly_threshold": round(anom_thr, 6),
+            "suspicious_threshold": round(susp_thr, 6),
+            "validation_metrics": {
+                "precision": round(float(row["precision"]), 4),
+                "recall": round(float(row["recall"]), 4),
+                "f1_score": round(float(row["f1_score"]), 4),
+                "fpr": round(float(row["fpr"]), 4),
+                "fnr": round(float(row["fnr"]), 4),
+                "tp": int(row["tp"]),
+                "fp": int(row["fp"]),
+                "fn": int(row["fn"]),
+                "tn": int(row["tn"]),
+            },
+        }
+
+    return {
+        "operating_points": {
+            "high_recall": _pack(
+                hr_row, f"Maximize recall with validation FPR <= {high_recall_max_fpr:.2%}"
+            ),
+            "balanced_f1": _pack(bf_row, "Maximize F1 score on validation data"),
+            "high_precision": _pack(
+                hp_row,
+                f"Maximize recall with validation precision >= {high_precision_min_prec:.0%}",
+            ),
+        },
+        "sweep_df": sweep_df,
+    }
