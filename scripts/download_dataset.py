@@ -281,11 +281,101 @@ def create_sample_dataset(
     }
 
 
+def _build_complete_blocks_subset(
+    session: requests.Session,
+    url: str,
+    raw_dir: Path,
+    num_blocks: int,
+) -> dict[str, Any]:
+    """Download HDFS_v1.zip (if needed) and extract ALL raw lines for the first N unique blocks."""
+    zip_path = raw_dir / "HDFS_v1.zip"
+    if not zip_path.exists():
+        print(f"Downloading full archive to {zip_path} (~178 MiB)...")
+        resp = _request_with_retry(session, url, stream=True, timeout=180)
+        with zip_path.open("wb") as handle:
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    handle.write(chunk)
+        resp.close()
+    else:
+        print(f"Using cached archive: {zip_path} ({zip_path.stat().st_size / (1024 * 1024):.2f} MiB)")
+
+    labels_path = raw_dir / "anomaly_label.csv"
+    templates_path = raw_dir / "HDFS.log_templates.csv"
+    out_log = raw_dir / f"HDFS_complete_{num_blocks // 1000}k_blocks.log"
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        if not labels_path.exists():
+            labels_path.write_bytes(zf.read("preprocessed/anomaly_label.csv"))
+        if not templates_path.exists():
+            templates_path.write_bytes(zf.read("preprocessed/HDFS.log_templates.csv"))
+
+        print(f"Pass 1: Collecting first {num_blocks:,} unique BlockIds from HDFS.log inside ZIP...")
+        selected_blocks: set[str] = set()
+        pass1_lines = 0
+        with zf.open("HDFS.log", "r") as src:
+            for raw_line in src:
+                pass1_lines += 1
+                match = BLOCK_ID_RE.search(raw_line.decode("utf-8", errors="replace"))
+                if match:
+                    bid = match.group(1)
+                    if bid not in selected_blocks:
+                        selected_blocks.add(bid)
+                        if len(selected_blocks) >= num_blocks:
+                            break
+        print(
+            f"  Collected {len(selected_blocks):,} unique BlockIds after scanning {pass1_lines:,} lines."
+        )
+
+        # Encode selected IDs as bytes for fast substring pre-filtering in Pass 2.
+        selected_bytes = {bid.encode("ascii") for bid in selected_blocks}
+        print(
+            f"Pass 2: Scanning full HDFS.log to extract complete lifecycles -> {out_log} ..."
+        )
+        total_scanned = 0
+        total_written = 0
+        matched_seen: set[bytes] = set()
+        with zf.open("HDFS.log", "r") as src, out_log.open("wb") as dst:
+            for raw_line in src:
+                total_scanned += 1
+                if b"blk_" in raw_line:
+                    text = raw_line.decode("ascii", errors="ignore")
+                    match = BLOCK_ID_RE.search(text)
+                    if match:
+                        bid_b = match.group(1).encode("ascii")
+                        if bid_b in selected_bytes:
+                            dst.write(raw_line)
+                            matched_seen.add(bid_b)
+                            total_written += 1
+                if total_scanned % 2_000_000 == 0:
+                    print(
+                        f"  Scanned {total_scanned:,} lines | written {total_written:,} lines..."
+                    )
+
+    print(
+        f"Done! Scanned {total_scanned:,} lines, wrote {total_written:,} complete-lifecycle lines "
+        f"for {len(matched_seen):,} unique blocks."
+    )
+    return {
+        "log_path": str(out_log),
+        "labels_path": str(labels_path),
+        "templates_path": str(templates_path),
+        "num_blocks_requested": num_blocks,
+        "num_blocks_extracted": len(matched_seen),
+        "pass1_lines_scanned": pass1_lines,
+        "total_hdfs_lines_scanned": total_scanned,
+        "lines_written": total_written,
+        "output_size_bytes": out_log.stat().st_size,
+        "output_sha256": _sha256_file(out_log),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Download LogHub HDFS_v1 dataset from Zenodo.")
     parser.add_argument("--url", default=DEFAULT_ZENODO_URL)
-    parser.add_argument("--mode", choices=["subset", "full"], default="subset")
+    parser.add_argument("--mode", choices=["subset", "full", "complete-blocks"], default="subset")
     parser.add_argument("--max-lines", type=int, default=250_000)
+    parser.add_argument("--num-blocks", type=int, default=50_000)
     parser.add_argument("--raw-dir", default="data/raw/hdfs_v1")
     parser.add_argument("--sample-dir", default="data/sample")
     parser.add_argument("--also-create-sample", action="store_true")
@@ -298,6 +388,25 @@ def main() -> int:
 
     session = requests.Session()
     session.headers.update({"User-Agent": "BugSentinel-DatasetDownloader/1.0"})
+
+    if args.mode == "complete-blocks":
+        info = _build_complete_blocks_subset(
+            session=session,
+            url=args.url,
+            raw_dir=raw_dir,
+            num_blocks=args.num_blocks,
+        )
+        manifest = {
+            "source_url": args.url,
+            "dataset": "LogHub HDFS_v1 (complete block lifecycles)",
+            "downloaded_at_utc": datetime.now(timezone.utc).isoformat(),
+            "mode": args.mode,
+            **info,
+        }
+        manifest_path = raw_dir / "complete_blocks_manifest.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        print(f"Manifest saved to {manifest_path}")
+        return 0
 
     log_filename = "HDFS.log" if args.mode == "full" else "HDFS_subset.log"
     log_path = raw_dir / log_filename

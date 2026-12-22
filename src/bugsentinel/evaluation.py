@@ -16,6 +16,7 @@ from sklearn.metrics import (
     average_precision_score,
     confusion_matrix,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -207,10 +208,22 @@ def plot_model_comparison(
     model_names = list(eval_results.keys())
 
     x = np.arange(len(metrics))
-    width = 0.72 / max(len(model_names), 1)
-    palette = ["#2E86AB", "#D1495B", "#2A9D8F", "#F18F01"]
+    width = min(0.76 / max(len(model_names), 1), 0.25)
+    palette = [
+        "#2E86AB",
+        "#D1495B",
+        "#2A9D8F",
+        "#F18F01",
+        "#6C5CE7",
+        "#00B894",
+        "#E17055",
+        "#0984E3",
+        "#636E72",
+        "#8F2D56",
+    ]
 
-    fig, ax = plt.subplots(figsize=(8.2, 4.8))
+    fig_w = max(8.8, 1.0 * len(model_names) + 4.5)
+    fig, ax = plt.subplots(figsize=(fig_w, 5.2))
     for idx, model_name in enumerate(model_names):
         res = eval_results[model_name]
         values = [res[m] if res[m] is not None else 0.0 for m in metrics]
@@ -222,23 +235,112 @@ def plot_model_comparison(
             label=model_name,
             color=palette[idx % len(palette)],
         )
-        for bar, val in zip(bars, values):
-            ax.text(
-                bar.get_x() + bar.get_width() / 2.0,
-                val + 0.015,
-                f"{val:.2f}",
-                ha="center",
-                va="bottom",
-                fontsize=8.5,
-            )
+        if len(model_names) <= 4:
+            for bar, val in zip(bars, values):
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2.0,
+                    val + 0.015,
+                    f"{val:.2f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8,
+                )
 
     ax.set_xticks(x)
     ax.set_xticklabels(metric_labels)
     ax.set_ylim(0.0, 1.12)
     ax.set_ylabel("Score")
-    ax.set_title("BugSentinel AI — Model Evaluation Comparison (Test Set)")
-    ax.legend(loc="upper right", fontsize=9)
+    ax.set_title("BugSentinel AI — Model Evaluation Comparison (Untouched Test Set)")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=min(len(model_names), 3), fontsize=8)
     ax.grid(axis="y", alpha=0.25)
+
+    fig.tight_layout()
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_pr_curves(
+    model_scores: dict[str, np.ndarray],
+    y_true: np.ndarray,
+    output_path: Path | str,
+) -> Path:
+    """Plot Precision-Recall curves for multiple models on the same untouched test set."""
+    fig, ax = plt.subplots(figsize=(8.4, 5.6))
+    y_bin = np.asarray(y_true, dtype=int)
+    baseline_rate = float(y_bin.mean()) if len(y_bin) else 0.0
+
+    for name, scores in model_scores.items():
+        prec, rec, _ = precision_recall_curve(y_bin, np.asarray(scores, dtype=float))
+        ap = float(average_precision_score(y_bin, np.asarray(scores, dtype=float)))
+        ax.plot(rec, prec, linewidth=1.9, label=f"{name} (PR-AUC={ap:.4f})")
+
+    ax.axhline(
+        baseline_rate,
+        color="gray",
+        linestyle=":",
+        linewidth=1.2,
+        label=f"No-skill baseline ({baseline_rate:.3f})",
+    )
+    ax.set_xlabel("Recall")
+    ax.set_ylabel("Precision")
+    ax.set_xlim(0.0, 1.02)
+    ax.set_ylim(0.0, 1.05)
+    ax.set_title("Precision-Recall Curves — Untouched Test Set")
+    ax.legend(loc="lower left", fontsize=8.0)
+    ax.grid(alpha=0.25)
+
+    fig.tight_layout()
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+    return out
+
+
+def plot_threshold_tradeoff(
+    sweep_df: pd.DataFrame,
+    selected_threshold: float,
+    model_name: str,
+    output_path: Path | str,
+) -> Path:
+    """Plot validation Precision, Recall, F1, and FPR across candidate thresholds."""
+    fig, ax1 = plt.subplots(figsize=(8.0, 4.8))
+    thr = sweep_df["threshold"].to_numpy()
+    ax1.plot(thr, sweep_df["precision"], label="Precision", color="#2E86AB", linewidth=2.0)
+    ax1.plot(thr, sweep_df["recall"], label="Recall", color="#D1495B", linewidth=2.0)
+    ax1.plot(thr, sweep_df["f1_score"], label="F1 Score", color="#2A9D8F", linewidth=2.2)
+    ax1.axvline(
+        selected_threshold,
+        color="#222222",
+        linestyle="--",
+        linewidth=1.6,
+        label=f"Selected thr ({selected_threshold:.4f})",
+    )
+    ax1.set_xlabel("Decision Threshold (on validation scores)")
+    ax1.set_ylabel("Precision / Recall / F1")
+    ax1.set_ylim(0.0, 1.05)
+    ax1.grid(alpha=0.25)
+
+    ax2 = ax1.twinx()
+    ax2.plot(
+        thr,
+        sweep_df["fpr"],
+        label="FPR",
+        color="#F18F01",
+        linestyle=":",
+        linewidth=1.8,
+    )
+    ax2.set_ylabel("False Positive Rate (FPR)", color="#F18F01")
+    ax2.tick_params(axis="y", labelcolor="#F18F01")
+    ax2.set_ylim(0.0, min(1.05, max(0.05, float(sweep_df["fpr"].max()) * 1.15)))
+
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax1.legend(lines1 + lines2, labels1 + labels2, loc="best", fontsize=8.5)
+    ax1.set_title(f"Validation Threshold Trade-Off — {model_name}")
 
     fig.tight_layout()
     out = Path(output_path)

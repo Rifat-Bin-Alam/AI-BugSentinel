@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,23 +11,34 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import IsolationForest, RandomForestClassifier
+from sklearn.ensemble import (
+    ExtraTreesClassifier,
+    HistGradientBoostingClassifier,
+    IsolationForest,
+    RandomForestClassifier,
+)
 from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import LocalOutlierFactor
 
-from bugsentinel.feature_engineering import NUMERIC_FEATURE_NAMES, LogFeatureExtractor
+from bugsentinel.feature_engineering import LogFeatureExtractor
 
 HUMAN_FEATURE_LABELS: dict[str, str] = {
     "event_count": "total events in session",
     "unique_template_count": "unique event templates",
+    "unique_template_ratio": "unique template ratio",
     "unique_component_count": "distinct log components",
     "unique_pid_count": "distinct process/thread IDs",
+    "level_diversity": "distinct severity levels",
     "duration_seconds": "session duration (s)",
     "events_per_second": "event rate (events/s)",
+    "peak_events_per_10s": "peak events in 10s burst",
     "mean_inter_event_seconds": "avg gap between events (s)",
     "max_inter_event_seconds": "max gap between events (s)",
     "mean_message_length": "avg message length",
+    "min_message_length": "min message length",
     "max_message_length": "max message length",
     "std_message_length": "message length variance",
+    "message_length_range": "message length range",
     "mean_token_count": "avg tokens per message",
     "mean_numeric_token_count": "avg numeric tokens",
     "warn_count": "WARNING event count",
@@ -35,23 +47,118 @@ HUMAN_FEATURE_LABELS: dict[str, str] = {
     "error_ratio": "ERROR/CRITICAL event ratio",
     "fault_keyword_count": "fault keyword occurrences",
     "fault_keyword_ratio": "fault keyword ratio",
+    "repeated_fault_count": "consecutive fault events",
+    "consecutive_repeat_count": "consecutive repeated templates",
+    "consecutive_repeat_ratio": "consecutive repeat ratio",
+    "dominant_template_ratio": "dominant template share",
+    "component_entropy": "component entropy",
+    "dominant_component_ratio": "dominant component share",
     "template_entropy": "event template entropy",
     "rare_template_ratio": "rare/unseen template ratio",
     "unseen_template_count": "unseen templates (vs train)",
     "mean_template_rarity": "avg template rarity (-log p)",
+    "first_template_rarity": "opening template rarity",
+    "last_template_rarity": "closing template rarity",
+    "mean_bigram_rarity": "avg transition bigram rarity",
+    "unseen_bigram_count": "unseen transitions (vs train)",
+    "unseen_bigram_ratio": "unseen transition ratio",
+}
+
+SUPPORTED_SUPERVISED_ALGORITHMS = {
+    "logistic_regression",
+    "random_forest",
+    "extra_trees",
+    "hist_gradient_boosting",
+    "lightgbm",
+    "xgboost_cpu",
+    "xgboost_gpu",
 }
 
 
 def _friendly_feature_name(raw_name: str) -> str:
     if raw_name in HUMAN_FEATURE_LABELS:
         return HUMAN_FEATURE_LABELS[raw_name]
+    if raw_name.startswith("tpl_count:"):
+        return f"count of template '{raw_name.split(':', 1)[1]}'"
+    if raw_name.startswith("tpl_ratio:"):
+        return f"share of template '{raw_name.split(':', 1)[1]}'"
     if raw_name.startswith("tpl_tfidf:"):
-        token = raw_name.split(":", 1)[1]
-        return f"template pattern '{token}'"
+        return f"template pattern '{raw_name.split(':', 1)[1]}'"
     if raw_name.startswith("txt_tfidf:"):
-        token = raw_name.split(":", 1)[1]
-        return f"log term '{token}'"
+        return f"log term '{raw_name.split(':', 1)[1]}'"
     return raw_name
+
+
+def _numeric_count(feature_extractor: LogFeatureExtractor) -> int:
+    if hasattr(feature_extractor, "numeric_feature_names_") and feature_extractor.numeric_feature_names_:
+        return len(feature_extractor.numeric_feature_names_)
+    return len(feature_extractor.numeric_train_mean_)
+
+
+def _perturbation_explain(
+    detector: BaseAnomalyDetector,
+    x_row: np.ndarray,
+    raw_numeric_row: np.ndarray,
+    feature_extractor: LogFeatureExtractor,
+    base_score: float,
+    scaled_medians: np.ndarray,
+    top_k: int = 4,
+) -> list[dict[str, Any]]:
+    """Model-agnostic single-feature perturbation attribution against training medians."""
+    feature_names = feature_extractor.feature_names_
+    num_count = _numeric_count(feature_extractor)
+
+    num_deviations = np.abs(x_row[:num_count] - scaled_medians[:num_count])
+    top_num_idx = np.argsort(num_deviations)[::-1][:12].tolist()
+    candidate_indices = [idx for idx in top_num_idx if num_deviations[idx] > 1e-6]
+
+    if x_row.shape[0] > num_count:
+        extra_vals = np.abs(x_row[num_count:] - scaled_medians[num_count:])
+        top_extra_local = np.argsort(extra_vals)[::-1][:8]
+        for local_idx in top_extra_local:
+            if extra_vals[local_idx] > 0.05:
+                candidate_indices.append(num_count + int(local_idx))
+
+    if not candidate_indices:
+        return []
+
+    perturbed_batch = np.tile(x_row, (len(candidate_indices), 1))
+    for row_i, feat_i in enumerate(candidate_indices):
+        perturbed_batch[row_i, feat_i] = scaled_medians[feat_i]
+
+    perturbed_scores = detector.score_samples(perturbed_batch)
+
+    drivers: list[dict[str, Any]] = []
+    for feat_i, pert_score in zip(candidate_indices, perturbed_scores):
+        impact = float(base_score - pert_score)
+        raw_name = feature_names[feat_i]
+        entry: dict[str, Any] = {
+            "feature": raw_name,
+            "label": _friendly_feature_name(raw_name),
+            "score_impact": round(impact, 5),
+        }
+        if feat_i < num_count:
+            train_mean = float(feature_extractor.numeric_train_mean_[feat_i])
+            train_std = float(feature_extractor.numeric_train_std_[feat_i])
+            observed = float(raw_numeric_row[feat_i])
+            z_score = (observed - train_mean) / train_std if train_std > 1e-9 else 0.0
+            entry["observed_value"] = round(observed, 4)
+            entry["train_mean"] = round(train_mean, 4)
+            entry["z_score"] = round(float(z_score), 2)
+        else:
+            entry["tfidf_weight"] = round(float(x_row[feat_i]), 4)
+        drivers.append(entry)
+
+    positive = [d for d in drivers if d["score_impact"] > 0]
+    if positive:
+        positive.sort(key=lambda d: d["score_impact"], reverse=True)
+        return positive[:top_k]
+
+    drivers.sort(
+        key=lambda d: abs(d.get("z_score", d.get("tfidf_weight", 0.0))),
+        reverse=True,
+    )
+    return drivers[:top_k]
 
 
 class BaseAnomalyDetector(ABC):
@@ -75,6 +182,16 @@ class BaseAnomalyDetector(ABC):
     def get_thresholds(self) -> dict[str, float]:
         """Return dictionary with suspicious_threshold, anomaly_threshold, train_score_mean, train_score_std."""
 
+    def set_thresholds(self, suspicious_threshold: float, anomaly_threshold: float) -> None:
+        """Override decision thresholds (e.g., after validation-set threshold tuning)."""
+        if suspicious_threshold >= anomaly_threshold:
+            raise ValueError(
+                f"suspicious_threshold ({suspicious_threshold}) must be < "
+                f"anomaly_threshold ({anomaly_threshold})."
+            )
+        self.suspicious_threshold_ = float(suspicious_threshold)  # type: ignore[attr-defined]
+        self.anomaly_threshold_ = float(anomaly_threshold)  # type: ignore[attr-defined]
+
     @abstractmethod
     def explain_instance(
         self,
@@ -93,22 +210,27 @@ class IsolationForestDetector(BaseAnomalyDetector):
     def __init__(
         self,
         n_estimators: int = 200,
+        max_samples: str | int | float = "auto",
         random_state: int = 42,
         suspicious_quantile: float = 0.94,
         anomaly_quantile: float = 0.97,
+        n_jobs: int = -1,
     ) -> None:
         self.name = "isolation_forest"
         self.is_supervised = False
         self.n_estimators = n_estimators
+        self.max_samples = max_samples
         self.random_state = random_state
         self.suspicious_quantile = suspicious_quantile
         self.anomaly_quantile = anomaly_quantile
+        self.n_jobs = n_jobs
 
         self.model = IsolationForest(
             n_estimators=n_estimators,
+            max_samples=max_samples,
             contamination="auto",
             random_state=random_state,
-            n_jobs=-1,
+            n_jobs=n_jobs,
         )
         self.suspicious_threshold_: float = 0.0
         self.anomaly_threshold_: float = 0.0
@@ -152,76 +274,207 @@ class IsolationForestDetector(BaseAnomalyDetector):
         base_score: float,
         top_k: int = 4,
     ) -> list[dict[str, Any]]:
-        """Explain an anomaly score via single-feature perturbation against training medians.
-
-        Candidate features (most-deviated numeric features + strongest active TF-IDF terms)
-        are individually replaced with their training baseline value and re-scored by the
-        trained Isolation Forest. Positive score_impact indicates that the feature pushed
-        this session toward a more anomalous score.
-        """
         if self._scaled_medians is None:
             self._scaled_medians = feature_extractor.get_scaled_medians()
-
-        feature_names = feature_extractor.feature_names_
-        num_count = len(NUMERIC_FEATURE_NAMES)
-
-        # Select top candidate deviated numeric features and active TF-IDF features.
-        num_deviations = np.abs(x_row[:num_count] - self._scaled_medians[:num_count])
-        top_num_idx = np.argsort(num_deviations)[::-1][:10].tolist()
-
-        candidate_indices = [idx for idx in top_num_idx if num_deviations[idx] > 1e-6]
-        if x_row.shape[0] > num_count:
-            tfidf_vals = x_row[num_count:]
-            top_tfidf_local = np.argsort(tfidf_vals)[::-1][:6]
-            for local_idx in top_tfidf_local:
-                if tfidf_vals[local_idx] > 0.05:
-                    candidate_indices.append(num_count + int(local_idx))
-
-        if not candidate_indices:
-            return []
-
-        perturbed_batch = np.tile(x_row, (len(candidate_indices), 1))
-        for row_i, feat_i in enumerate(candidate_indices):
-            perturbed_batch[row_i, feat_i] = self._scaled_medians[feat_i]
-
-        perturbed_scores = self.score_samples(perturbed_batch)
-
-        drivers: list[dict[str, Any]] = []
-        for feat_i, pert_score in zip(candidate_indices, perturbed_scores):
-            impact = float(base_score - pert_score)
-            raw_name = feature_names[feat_i]
-            entry: dict[str, Any] = {
-                "feature": raw_name,
-                "label": _friendly_feature_name(raw_name),
-                "score_impact": round(impact, 5),
-            }
-            if feat_i < num_count:
-                train_mean = float(feature_extractor.numeric_train_mean_[feat_i])
-                train_std = float(feature_extractor.numeric_train_std_[feat_i])
-                observed = float(raw_numeric_row[feat_i])
-                z_score = (observed - train_mean) / train_std if train_std > 1e-9 else 0.0
-                entry["observed_value"] = round(observed, 4)
-                entry["train_mean"] = round(train_mean, 4)
-                entry["z_score"] = round(float(z_score), 2)
-            else:
-                entry["tfidf_weight"] = round(float(x_row[feat_i]), 4)
-            drivers.append(entry)
-
-        # Prefer features whose perturbation reduced the anomaly score; fall back to largest |z|.
-        positive = [d for d in drivers if d["score_impact"] > 0]
-        if positive:
-            positive.sort(key=lambda d: d["score_impact"], reverse=True)
-            return positive[:top_k]
-
-        drivers.sort(
-            key=lambda d: abs(d.get("z_score", d.get("tfidf_weight", 0.0))),
-            reverse=True,
+        return _perturbation_explain(
+            detector=self,
+            x_row=x_row,
+            raw_numeric_row=raw_numeric_row,
+            feature_extractor=feature_extractor,
+            base_score=base_score,
+            scaled_medians=self._scaled_medians,
+            top_k=top_k,
         )
-        return drivers[:top_k]
+
+
+class LocalOutlierFactorDetector(BaseAnomalyDetector):
+    """Unsupervised density-based novelty detector using Scikit-learn Local Outlier Factor."""
+
+    def __init__(
+        self,
+        n_neighbors: int = 35,
+        metric: str = "euclidean",
+        suspicious_quantile: float = 0.94,
+        anomaly_quantile: float = 0.97,
+        n_jobs: int = -1,
+    ) -> None:
+        self.name = "local_outlier_factor"
+        self.is_supervised = False
+        self.n_neighbors = n_neighbors
+        self.metric = metric
+        self.suspicious_quantile = suspicious_quantile
+        self.anomaly_quantile = anomaly_quantile
+        self.n_jobs = n_jobs
+
+        self.model = LocalOutlierFactor(
+            n_neighbors=n_neighbors,
+            metric=metric,
+            novelty=True,
+            n_jobs=n_jobs,
+        )
+        self.suspicious_threshold_: float = 0.0
+        self.anomaly_threshold_: float = 0.0
+        self.train_score_mean_: float = 0.0
+        self.train_score_std_: float = 1.0
+        self._scaled_medians: np.ndarray | None = None
+
+    def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> LocalOutlierFactorDetector:
+        if X.shape[0] < 3:
+            raise ValueError("LocalOutlierFactorDetector requires at least 3 training samples.")
+        effective_k = min(self.n_neighbors, X.shape[0] - 1)
+        if effective_k != self.n_neighbors:
+            self.model = LocalOutlierFactor(
+                n_neighbors=effective_k,
+                metric=self.metric,
+                novelty=True,
+                n_jobs=self.n_jobs,
+            )
+        self.model.fit(X)
+        train_scores = self.score_samples(X)
+        self.suspicious_threshold_ = float(np.quantile(train_scores, self.suspicious_quantile))
+        self.anomaly_threshold_ = float(np.quantile(train_scores, self.anomaly_quantile))
+        self.train_score_mean_ = float(np.mean(train_scores))
+        self.train_score_std_ = float(max(np.std(train_scores), 1e-6))
+        return self
+
+    def score_samples(self, X: np.ndarray) -> np.ndarray:
+        if X.shape[0] == 0:
+            return np.empty(0, dtype=np.float64)
+        return -self.model.decision_function(X).astype(np.float64)
+
+    def get_thresholds(self) -> dict[str, float]:
+        return {
+            "suspicious_threshold": self.suspicious_threshold_,
+            "anomaly_threshold": self.anomaly_threshold_,
+            "train_score_mean": self.train_score_mean_,
+            "train_score_std": self.train_score_std_,
+            "suspicious_quantile": self.suspicious_quantile,
+            "anomaly_quantile": self.anomaly_quantile,
+        }
+
+    def explain_instance(
+        self,
+        x_row: np.ndarray,
+        raw_numeric_row: np.ndarray,
+        feature_extractor: LogFeatureExtractor,
+        base_score: float,
+        top_k: int = 4,
+    ) -> list[dict[str, Any]]:
+        if self._scaled_medians is None:
+            self._scaled_medians = feature_extractor.get_scaled_medians()
+        return _perturbation_explain(
+            detector=self,
+            x_row=x_row,
+            raw_numeric_row=raw_numeric_row,
+            feature_extractor=feature_extractor,
+            base_score=base_score,
+            scaled_medians=self._scaled_medians,
+            top_k=top_k,
+        )
+
+
+def _create_supervised_model(
+    algorithm: str, random_state: int, scale_pos_weight: float, n_pos: int = 20
+) -> tuple[Any, str]:
+    """Instantiate the requested supervised classifier and return (estimator, actual_device)."""
+    if algorithm == "logistic_regression":
+        return (
+            LogisticRegression(
+                class_weight="balanced",
+                max_iter=1000,
+                random_state=random_state,
+            ),
+            "cpu",
+        )
+    if algorithm == "random_forest":
+        return (
+            RandomForestClassifier(
+                n_estimators=300,
+                class_weight="balanced_subsample",
+                max_features="sqrt",
+                n_jobs=-1,
+                random_state=random_state,
+            ),
+            "cpu",
+        )
+    if algorithm == "extra_trees":
+        return (
+            ExtraTreesClassifier(
+                n_estimators=300,
+                class_weight="balanced_subsample",
+                max_features="sqrt",
+                n_jobs=-1,
+                random_state=random_state,
+            ),
+            "cpu",
+        )
+    if algorithm == "hist_gradient_boosting":
+        min_leaf = min(20, max(1, n_pos))
+        return (
+            HistGradientBoostingClassifier(
+                max_iter=300,
+                learning_rate=0.08,
+                max_depth=8,
+                min_samples_leaf=min_leaf,
+                class_weight="balanced",
+                random_state=random_state,
+            ),
+            "cpu",
+        )
+    if algorithm == "lightgbm":
+        try:
+            import lightgbm as lgb
+        except ImportError as exc:
+            raise ImportError(
+                "LightGBM is not installed. Install optional dependencies with "
+                "`pip install -r requirements-optional.txt`."
+            ) from exc
+        return (
+            lgb.LGBMClassifier(
+                n_estimators=400,
+                learning_rate=0.05,
+                num_leaves=63,
+                class_weight="balanced",
+                n_jobs=-1,
+                random_state=random_state,
+                verbose=-1,
+            ),
+            "cpu",
+        )
+    if algorithm in {"xgboost_cpu", "xgboost_gpu"}:
+        try:
+            import xgboost as xgb
+        except ImportError as exc:
+            raise ImportError(
+                "XGBoost is not installed. Install optional dependencies with "
+                "`pip install -r requirements-optional.txt`."
+            ) from exc
+        device = "cuda" if algorithm == "xgboost_gpu" else "cpu"
+        return (
+            xgb.XGBClassifier(
+                n_estimators=400,
+                learning_rate=0.05,
+                max_depth=6,
+                subsample=0.9,
+                colsample_bytree=0.9,
+                tree_method="hist",
+                device=device,
+                scale_pos_weight=scale_pos_weight,
+                n_jobs=-1 if device == "cpu" else None,
+                eval_metric="aucpr",
+                random_state=random_state,
+                verbosity=0,
+            ),
+            device,
+        )
+    raise ValueError(
+        f"Unsupported supervised algorithm '{algorithm}'. "
+        f"Allowed: {sorted(SUPPORTED_SUPERVISED_ALGORITHMS)}"
+    )
 
 
 class SupervisedBaselineDetector(BaseAnomalyDetector):
-    """Supervised baseline detector (Logistic Regression or Random Forest) when labels exist."""
+    """Supervised detector supporting linear, tree ensemble, and GBDT/CUDA models."""
 
     def __init__(
         self,
@@ -230,10 +483,10 @@ class SupervisedBaselineDetector(BaseAnomalyDetector):
         suspicious_threshold: float = 0.30,
         anomaly_threshold: float = 0.50,
     ) -> None:
-        if algorithm not in {"logistic_regression", "random_forest"}:
+        if algorithm not in SUPPORTED_SUPERVISED_ALGORITHMS:
             raise ValueError(
                 f"Unsupported supervised algorithm '{algorithm}'. "
-                "Use 'logistic_regression' or 'random_forest'."
+                f"Use one of {sorted(SUPPORTED_SUPERVISED_ALGORITHMS)}."
             )
         self.name = f"supervised_{algorithm}"
         self.algorithm = algorithm
@@ -243,20 +496,9 @@ class SupervisedBaselineDetector(BaseAnomalyDetector):
         self.anomaly_threshold_ = float(anomaly_threshold)
         self.train_score_mean_: float = 0.0
         self.train_score_std_: float = 1.0
-
-        if algorithm == "logistic_regression":
-            self.model: Any = LogisticRegression(
-                class_weight="balanced",
-                max_iter=1000,
-                random_state=random_state,
-            )
-        else:
-            self.model = RandomForestClassifier(
-                n_estimators=200,
-                class_weight="balanced",
-                random_state=random_state,
-                n_jobs=-1,
-            )
+        self.actual_device_: str = "cpu"
+        self.model: Any = None
+        self._scaled_medians: np.ndarray | None = None
 
     def fit(self, X: np.ndarray, y: np.ndarray | None = None) -> SupervisedBaselineDetector:
         if y is None:
@@ -267,8 +509,39 @@ class SupervisedBaselineDetector(BaseAnomalyDetector):
                 f"Supervised training requires both Normal (0) and Anomaly (1) examples; "
                 f"found classes {unique_classes.tolist()}."
             )
-        self.model.fit(X, y)
-        train_scores = self.score_samples(X)
+
+        n_pos = max(int((y == 1).sum()), 1)
+        n_neg = max(int((y == 0).sum()), 1)
+        scale_pos_weight = float(n_neg / n_pos)
+
+        X_fit = np.asarray(X, dtype=np.float32) if "xgboost" in self.algorithm else X
+        model, device = _create_supervised_model(
+            self.algorithm, self.random_state, scale_pos_weight, n_pos=n_pos
+        )
+
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                model.fit(X_fit, y)
+            self.model = model
+            self.actual_device_ = device
+        except Exception as exc:  # noqa: BLE001
+            if self.algorithm == "xgboost_gpu":
+                warnings.warn(
+                    f"CUDA GPU training failed ({exc}); falling back to CPU histogram mode.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                model_cpu, _ = _create_supervised_model(
+                    "xgboost_cpu", self.random_state, scale_pos_weight
+                )
+                model_cpu.fit(X_fit, y)
+                self.model = model_cpu
+                self.actual_device_ = "cpu_fallback"
+            else:
+                raise
+
+        train_scores = self.score_samples(X_fit)
         self.train_score_mean_ = float(np.mean(train_scores))
         self.train_score_std_ = float(max(np.std(train_scores), 1e-6))
         return self
@@ -277,7 +550,10 @@ class SupervisedBaselineDetector(BaseAnomalyDetector):
         """Return uncalibrated positive-class model score in [0, 1]."""
         if X.shape[0] == 0:
             return np.empty(0, dtype=np.float64)
-        return self.model.predict_proba(X)[:, 1].astype(np.float64)
+        X_in = np.asarray(X, dtype=np.float32) if "xgboost" in self.algorithm else X
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return self.model.predict_proba(X_in)[:, 1].astype(np.float64)
 
     def get_thresholds(self) -> dict[str, float]:
         return {
@@ -295,14 +571,30 @@ class SupervisedBaselineDetector(BaseAnomalyDetector):
         base_score: float,
         top_k: int = 4,
     ) -> list[dict[str, Any]]:
-        """Explain supervised predictions via linear contributions or feature importances."""
+        """Explain supervised predictions via linear coefs, importances, or perturbation."""
         feature_names = feature_extractor.feature_names_
-        num_count = len(NUMERIC_FEATURE_NAMES)
+        num_count = _numeric_count(feature_extractor)
 
         if self.algorithm == "logistic_regression":
             contributions = self.model.coef_[0] * x_row
+        elif hasattr(self.model, "feature_importances_"):
+            if self._scaled_medians is None:
+                self._scaled_medians = feature_extractor.get_scaled_medians()
+            importances = np.asarray(self.model.feature_importances_, dtype=np.float64)
+            contributions = importances * np.abs(x_row - self._scaled_medians)
         else:
-            contributions = self.model.feature_importances_ * np.abs(x_row)
+            # HistGradientBoosting does not expose feature_importances_; use perturbation.
+            if self._scaled_medians is None:
+                self._scaled_medians = feature_extractor.get_scaled_medians()
+            return _perturbation_explain(
+                detector=self,
+                x_row=x_row,
+                raw_numeric_row=raw_numeric_row,
+                feature_extractor=feature_extractor,
+                base_score=base_score,
+                scaled_medians=self._scaled_medians,
+                top_k=top_k,
+            )
 
         ranked_idx = np.argsort(contributions)[::-1]
         drivers: list[dict[str, Any]] = []
@@ -407,6 +699,11 @@ class DetectionEngine:
         self.detector = detector
         self.metadata = metadata or {}
 
+    def set_thresholds(self, suspicious_threshold: float, anomaly_threshold: float) -> None:
+        """Update detector and metadata thresholds consistently."""
+        self.detector.set_thresholds(suspicious_threshold, anomaly_threshold)
+        self.metadata["thresholds"] = self.detector.get_thresholds()
+
     @classmethod
     def fit_from_sessions(
         cls,
@@ -415,6 +712,7 @@ class DetectionEngine:
         tfidf_template_max_features: int = 80,
         tfidf_text_max_features: int = 50,
         rare_template_threshold: float = 0.01,
+        feature_mode: str = "v1_baseline",
         extra_metadata: dict[str, Any] | None = None,
     ) -> DetectionEngine:
         """Fit feature extractor and detector strictly on training sessions."""
@@ -422,6 +720,7 @@ class DetectionEngine:
             tfidf_template_max_features=tfidf_template_max_features,
             tfidf_text_max_features=tfidf_text_max_features,
             rare_template_threshold=rare_template_threshold,
+            feature_mode=feature_mode,
         )
         X_train, _ = extractor.fit_transform(train_sessions_df)
 
@@ -444,6 +743,7 @@ class DetectionEngine:
         metadata = {
             "model_name": detector.name,
             "is_supervised": detector.is_supervised,
+            "feature_mode": feature_mode,
             "trained_at_utc": datetime.now(timezone.utc).isoformat(),
             "train_session_count": int(len(train_sessions_df)),
             "feature_count": int(len(extractor.feature_names_)),

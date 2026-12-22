@@ -26,6 +26,7 @@ data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+data/processed_complete/
 models/*
 !models/.gitkeep
 reports/*

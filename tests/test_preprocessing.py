@@ -10,6 +10,7 @@ from bugsentinel.preprocessing import (
     attach_ground_truth_labels,
     build_sessions,
     chronological_train_test_split,
+    chronological_train_val_test_split,
 )
 
 
@@ -22,6 +23,16 @@ def test_build_block_sessions_and_attach_labels(
 
     assert len(sessions_df) == 4
     assert (sessions_df["session_mode"] == "block").all()
+    for col in (
+        "dominant_template_ratio",
+        "consecutive_repeat_count",
+        "repeated_fault_count",
+        "component_entropy",
+        "peak_events_per_10s",
+        "first_template_id",
+        "last_template_id",
+    ):
+        assert col in sessions_df.columns
 
     labels_df = load_ground_truth_labels(sample_labels_file)
     labeled_df = attach_ground_truth_labels(sessions_df, labels_df)
@@ -50,7 +61,6 @@ def test_build_sessions_time_window_fallback():
 def test_tail_trimming_excludes_final_window(sample_hdfs_log_file: Path):
     parser = LogParser()
     events_df, _ = parser.parse_file(sample_hdfs_log_file)
-    # blk_1003 starts at 20:36:00 while max timestamp is 20:36:02 -> excluded by trim_tail_seconds=10
     sessions_df = build_sessions(events_df, trim_tail_seconds=10)
     assert "blk_1003" not in set(sessions_df["entity_id"])
     assert len(sessions_df) == 3
@@ -63,3 +73,16 @@ def test_chronological_split_has_no_overlap_or_future_leakage(synthetic_sessions
     assert len(test_df) == 12
     assert set(train_df["entity_id"]).isdisjoint(set(test_df["entity_id"]))
     assert train_df["first_timestamp"].max() <= test_df["first_timestamp"].min()
+
+
+def test_chronological_three_way_split_strictly_ordered(synthetic_sessions_df):
+    train_df, val_df, test_df = chronological_train_val_test_split(
+        synthetic_sessions_df, val_size=0.20, test_size=0.20
+    )
+
+    assert len(train_df) + len(val_df) + len(test_df) == len(synthetic_sessions_df)
+    assert set(train_df["entity_id"]).isdisjoint(set(val_df["entity_id"]))
+    assert set(val_df["entity_id"]).isdisjoint(set(test_df["entity_id"]))
+    assert set(train_df["entity_id"]).isdisjoint(set(test_df["entity_id"]))
+    assert train_df["first_timestamp"].max() <= val_df["first_timestamp"].min()
+    assert val_df["first_timestamp"].max() <= test_df["first_timestamp"].min()

@@ -28,6 +28,7 @@ from bugsentinel.preprocessing import (
     attach_ground_truth_labels,
     build_sessions,
     chronological_train_test_split,
+    chronological_train_val_test_split,
 )
 from bugsentinel.reporting import (
     export_evaluation_report,
@@ -60,12 +61,8 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
         labels_df = load_ground_truth_labels(args.labels_file)
         sessions_df = attach_ground_truth_labels(sessions_df, labels_df)
 
-    train_df, test_df = chronological_train_test_split(sessions_df, test_size=args.test_size)
-
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    train_path = save_sessions_csv(train_df, output_dir / "block_sessions_train.csv")
-    test_path = save_sessions_csv(test_df, output_dir / "block_sessions_test.csv")
 
     def _label_counts(df):
         if "ground_truth_label" not in df.columns:
@@ -77,6 +74,33 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
             "Unlabeled": int(vc.get("Unlabeled", 0)),
         }
 
+    val_df = None
+    if args.val_size and args.val_size > 0:
+        train_df, val_df, test_df = chronological_train_val_test_split(
+            sessions_df, val_size=args.val_size, test_size=args.test_size
+        )
+        train_path = save_sessions_csv(train_df, output_dir / "block_sessions_train.csv")
+        val_path = save_sessions_csv(val_df, output_dir / "block_sessions_val.csv")
+        test_path = save_sessions_csv(test_df, output_dir / "block_sessions_test.csv")
+    else:
+        train_df, test_df = chronological_train_test_split(sessions_df, test_size=args.test_size)
+        train_path = save_sessions_csv(train_df, output_dir / "block_sessions_train.csv")
+        val_path = None
+        test_path = save_sessions_csv(test_df, output_dir / "block_sessions_test.csv")
+
+    norm_seqs = set(
+        sessions_df.loc[
+            sessions_df.get("ground_truth_label", sessions_df["entity_id"]) == "Normal",
+            "template_id_sequence",
+        ]
+    ) if "ground_truth_label" in sessions_df.columns else set()
+    test_anom_seqs = (
+        test_df.loc[test_df["ground_truth_label"] == "Anomaly", "template_id_sequence"]
+        if "ground_truth_label" in test_df.columns
+        else []
+    )
+    overlap_count = int(sum(1 for s in test_anom_seqs if s in norm_seqs))
+
     summary = {
         "source_log_file": str(Path(args.log_file).resolve()),
         "labels_file": str(Path(args.labels_file).resolve()) if args.labels_file else None,
@@ -84,16 +108,27 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
         "parse_stats": parse_stats,
         "session_mode": str(sessions_df["session_mode"].iloc[0]),
         "total_sessions": int(len(sessions_df)),
+        "duplicate_entity_ids": int(sessions_df["entity_id"].duplicated().sum()),
+        "missing_values_total": int(sessions_df.isna().sum().sum()),
         "trim_tail_seconds": int(args.trim_tail_seconds),
+        "val_size": float(args.val_size),
         "test_size": float(args.test_size),
         "train_sessions": int(len(train_df)),
+        "val_sessions": int(len(val_df)) if val_df is not None else 0,
         "test_sessions": int(len(test_df)),
         "train_labels": _label_counts(train_df),
+        "val_labels": _label_counts(val_df) if val_df is not None else None,
         "test_labels": _label_counts(test_df),
+        "test_anomalies_identical_to_normal_sequence": overlap_count,
         "train_time_range": [
             str(train_df["first_timestamp"].min()),
             str(train_df["last_timestamp"].max()),
         ],
+        "val_time_range": (
+            [str(val_df["first_timestamp"].min()), str(val_df["last_timestamp"].max())]
+            if val_df is not None
+            else None
+        ),
         "test_time_range": [
             str(test_df["first_timestamp"].min()),
             str(test_df["last_timestamp"].max()),
@@ -107,8 +142,12 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
     print(f"Built {len(sessions_df):,} sessions (mode={summary['session_mode']})")
     print(f"Train split: {len(train_df):,} sessions -> {train_path}")
     print(f"  Labels: {summary['train_labels']}")
+    if val_df is not None:
+        print(f"Val split:   {len(val_df):,} sessions -> {val_path}")
+        print(f"  Labels: {summary['val_labels']}")
     print(f"Test split:  {len(test_df):,} sessions -> {test_path}")
     print(f"  Labels: {summary['test_labels']}")
+    print(f"Test anomalies matching a normal sequence: {overlap_count}")
     print(f"Summary saved to: {summary_path}")
     return 0
 
@@ -295,6 +334,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--labels-file", default=None, help="Optional ground-truth labels CSV")
     p_prep.add_argument("--templates-file", default=None, help="Optional LogHub templates CSV")
     p_prep.add_argument("--output-dir", default=str(cfg.paths.processed_dir))
+    p_prep.add_argument("--val-size", type=float, default=0.0)
     p_prep.add_argument("--test-size", type=float, default=cfg.dataset.test_size)
     p_prep.add_argument("--trim-tail-seconds", type=int, default=cfg.dataset.trim_tail_seconds)
     p_prep.add_argument("--max-lines", type=int, default=None)

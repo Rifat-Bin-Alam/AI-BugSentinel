@@ -5,10 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from bugsentinel.detection_engine import (
     DetectionEngine,
     IsolationForestDetector,
+    LocalOutlierFactorDetector,
     SupervisedBaselineDetector,
 )
 
@@ -46,13 +48,41 @@ def test_isolation_forest_detects_anomalies_and_persists(synthetic_sessions_df, 
     )
     assert list(preds["predicted_label"]) == list(preds_reloaded["predicted_label"])
 
+    # Verify threshold override updates metadata consistently.
+    engine.set_thresholds(suspicious_threshold=0.01, anomaly_threshold=0.05)
+    assert engine.metadata["thresholds"]["anomaly_threshold"] == 0.05
 
-def test_supervised_baseline_trains_and_explains(synthetic_sessions_df):
+
+def test_local_outlier_factor_detector(synthetic_sessions_df):
     train_df = synthetic_sessions_df.iloc[:28].copy()
     test_df = synthetic_sessions_df.iloc[28:].copy()
 
-    detector = SupervisedBaselineDetector(algorithm="logistic_regression", random_state=42)
-    engine = DetectionEngine.fit_from_sessions(train_df, detector=detector)
+    detector = LocalOutlierFactorDetector(n_neighbors=5)
+    engine = DetectionEngine.fit_from_sessions(
+        train_df, detector=detector, feature_mode="v2_enhanced"
+    )
+    preds = engine.predict_dataframe(test_df)
+    assert len(preds) == len(test_df)
+    assert set(preds["predicted_label"]).issubset({"Normal", "Suspicious", "Anomaly"})
+
+
+@pytest.mark.parametrize(
+    "algorithm",
+    [
+        "logistic_regression",
+        "random_forest",
+        "extra_trees",
+        "hist_gradient_boosting",
+    ],
+)
+def test_supervised_detectors_train_and_explain(synthetic_sessions_df, algorithm: str):
+    train_df = synthetic_sessions_df.iloc[:28].copy()
+    test_df = synthetic_sessions_df.iloc[28:].copy()
+
+    detector = SupervisedBaselineDetector(algorithm=algorithm, random_state=42)
+    engine = DetectionEngine.fit_from_sessions(
+        train_df, detector=detector, feature_mode="v2_enhanced"
+    )
     preds = engine.predict_dataframe(test_df)
 
     anom_preds = preds.loc[preds["ground_truth_label"] == "Anomaly"]
