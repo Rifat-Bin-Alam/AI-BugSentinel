@@ -3,8 +3,135 @@
 **Intelligent Software Anomaly Detection & Root Cause Analysis**  
 *AI-powered debugging intelligence for developers.*
 
-> **Project Status:** **Part 1 (Core ML Engine) & Part 2 (Windows Desktop Application) Complete**  
-> Windows installer / PyInstaller release packaging (Part 3) is intentionally deferred to the final phase.
+> **Project Status:** **Part 1 (Core ML Engine), Part 2 (Windows Desktop App) & Web Dashboard Complete**  
+> Built on the validated `random_forest_v2` production model (`v2.0-20261222_070543`, 255 features) with zero retraining or dummy models.
+
+---
+
+## Web Application Dashboard
+
+BugSentinel AI is now available as a modern, responsive **full-stack web application** combining a **React + TypeScript + Vite + Tailwind CSS** dark frosted-glass dashboard with a **Python + FastAPI** backend directly wrapping the validated [`BugSentinelEngine`](src/bugsentinel/api.py).
+
+### Web Features
+
+- **Dashboard:** Live workspace KPIs and Recharts visualizations (session distribution donut, severity breakdown, scan activity timeline), recent scans, recent anomaly alerts, and a clearly separated *Offline HDFS_v1 Holdout Benchmark* reference card.
+- **Log Scanner:** Drag-and-drop or browse `.log` / `.txt` files (UTF-8, max 50 MiB, binary/empty validation), one-click **Scan Bundled HDFS Sample**, operating-point selector (`high_recall`, `balanced_f1`, `high_precision`), max-line cap, background thread-pool processing with live progress polling, and graceful **Backend Offline** recovery banner.
+- **Detection Results & Detail Drawer:** Server-side paginated, searchable, sortable, and filterable results table displaying uncalibrated model scores (`Model Score (Uncal.)`), severity, and prediction tiers. Clicking any row opens a smooth Framer Motion **Detail Drawer** showing ML feature attribution, z-scores, clearly labeled **Root-Cause Hypotheses (Not Confirmed)**, suggested investigation steps, and sample log events, plus CSV/JSON export.
+- **Simulation Lab:** 9 deterministic synthetic HDFS scenarios (including *Mixed Normal & Anomalous Activity*, *Missing Lifecycle*, *Repeated Failures*, *Rare Anomalies*, and *Synthetic Concept Drift*), clearly marked **`SYNTHETIC DATA ONLY`**, evaluated through the real production ML engine with confusion matrix, uncalibrated score histogram, precision/recall/F1/FPR metrics, and generated-log preview.
+- **Model Insights:** Live metadata from `models/production_engine.joblib` (with local filesystem paths stripped), validation-tuned operating points, 4-stage feature engineering & chronological split overview, real estimator feature importances, full-timeline holdout comparison chart, `E21` lifecycle completion shift drift chart, top PSI drifted features, host hardware summary, and honest limitations.
+- **Scan History:** Local SQLite persistence (zero external uploads) with distinct `Real Log` and `Synthetic` badges, toggleable synthetic filter, reopen results, CSV/JSON export, per-row delete, and clear-all confirmation.
+- **About:** Project overview, technology stack, dataset details, honest limitations, and developer links.
+
+### Web Dashboard Screenshots
+
+![BugSentinel AI Web Dashboard](docs/web_screenshots/01_dashboard.png)
+
+![Log Scanner Workflow](docs/web_screenshots/02_log_scanner.png)
+
+![Detection Results Explorer](docs/web_screenshots/03_detection_results.png)
+
+![Detection Detail Drawer & Root-Cause Hypotheses](docs/web_screenshots/04_detail_drawer.png)
+
+![Simulation Lab (Synthetic Data Only)](docs/web_screenshots/05_simulation_lab.png)
+
+![Model Insights, Holdout Comparison & Drift Analysis](docs/web_screenshots/06_model_insights.png)
+
+![Scan History (Real vs Synthetic)](docs/web_screenshots/07_scan_history.png)
+
+![About BugSentinel AI](docs/web_screenshots/08_about.png)
+
+### Web Architecture & Technology Stack
+
+```mermaid
+flowchart LR
+    UI["React + TypeScript\nVite + Tailwind CSS\nFramer Motion + Recharts"] -->|"REST /api proxy"| API["FastAPI + Uvicorn\nbackend/main.py"]
+    API --> SVC["WebDetectionService\n(thread-safe lock)"]
+    API --> JOBS["ScanJobManager\n(ThreadPoolExecutor)"]
+    API --> DB["WebHistoryStore\n(SQLite local DB)"]
+    SVC --> ML["BugSentinelEngine\nrandom_forest_v2\nmodels/production_engine.joblib"]
+    SVC --> EXP["ExplanationService &\nSimulationService"]
+```
+
+- **Frontend (`frontend/`):** React 18, TypeScript, Vite 6, Tailwind CSS 3, Framer Motion, Recharts, Lucide React.
+- **Backend (`backend/`):** Python 3.11+ (verified on 3.13.14), FastAPI, Uvicorn, Pydantic v2, SQLite (`backend_data/web_history.db`, gitignored), reusing `src/bugsentinel/api.py` and `desktop/app/services/`.
+
+```text
+backend/
+├── main.py            # FastAPI app, lifespan model loader, CORS, REST endpoints
+├── jobs.py            # Bounded ThreadPoolExecutor async scan job manager
+├── schemas.py         # Pydantic v2 request/response schemas
+├── services.py        # Thread-safe ML wrapper, validation, exports, path stripping
+└── storage.py         # Local SQLite scan history & server-side pagination/filtering
+
+frontend/
+├── index.html
+├── vite.config.ts     # Dev proxy (/api -> http://127.0.0.1:8000)
+└── src/
+    ├── api/           # Typed API client & response interfaces
+    ├── components/    # Sidebar, TopBar, DetailDrawer, StatCard/Badge/OfflineBanner
+    └── pages/         # Dashboard, LogScanner, DetectionResults, SimulationLab, ModelInsights, ScanHistory, About
+```
+
+### Installing & Running the Web Application (Windows)
+
+```powershell
+# 1. Create/activate virtual environment and install backend web dependencies
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install -r requirements-web.txt
+pip install -e .
+
+# 2. Install frontend dependencies
+cd frontend
+npm install
+cd ..
+```
+
+**Start locally using the provided Windows scripts:**
+
+```powershell
+# Terminal 1 — Start FastAPI backend (http://127.0.0.1:8000)
+.\scripts\start_backend.ps1
+# (or double-click scripts\start_backend.bat)
+
+# Terminal 2 — Start React/Vite web dashboard (http://localhost:5173)
+.\scripts\start_frontend.ps1
+# (or double-click scripts\start_frontend.bat)
+
+# Optional — Verify backend and production model health
+.\scripts\check_health.ps1
+```
+
+Open **http://localhost:5173** in your browser. No paid cloud services or external API keys are required.
+
+### REST API Overview
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Backend liveness and loaded model status |
+| `GET` | `/api/model/info` | Sanitized model metadata, feature importances, benchmarks, drift JSON |
+| `GET` | `/api/dashboard/summary` | Live scan totals (synthetic excluded by default) + offline holdout reference |
+| `POST` | `/api/scans/upload` | Validate & scan uploaded `.log`/`.txt` file (sync or async job mode) |
+| `POST` | `/api/scans/sample` | Scan bundled `data/sample/hdfs_sample.log` (sync or async job mode) |
+| `GET` | `/api/scans/jobs/{job_id}` | Poll background scan progress, status, and resulting `scan_id` |
+| `GET` | `/api/history` | List local scan history (optionally filtering synthetic runs) |
+| `GET` | `/api/history/{scan_id}/results` | Server-side paginated, filtered, sorted detection records |
+| `GET` | `/api/history/{scan_id}/results/{entity_id}` | Detailed record, ML feature attribution, and root-cause hypotheses |
+| `GET` | `/api/history/{scan_id}/export?format=csv\|json` | Download scan results in CSV or JSON format |
+| `DELETE` | `/api/history/{scan_id}` / `/api/history` | Delete one scan or clear all local history |
+| `GET` / `POST` | `/api/simulation/scenarios` · `/api/simulation/run` | List and run 9 deterministic synthetic scenarios against the real model |
+
+### Recommended Demo Workflow
+
+1. Run `.\scripts\check_health.ps1` to confirm `random_forest_v2` is loaded.
+2. Open **Log Scanner** and click **Scan Bundled HDFS Sample** (`hdfs_sample.log`, 15,000 lines / 1,396 blocks).
+3. Inspect flagged sessions in **Detection Results** and click any row to open the **Detail Drawer**.
+4. Return to **Dashboard** to view updated workspace KPIs and charts.
+5. Open **Simulation Lab** and run **Mixed Normal & Anomalous Activity** (`seed=42`) to evaluate the model on labeled synthetic data.
+6. Explore **Model Insights** to review real feature importances, full-timeline holdout metrics, and temporal drift.
+
+*(Part 2 desktop application remains intact below for reference.)*
 
 ---
 
