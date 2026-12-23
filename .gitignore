@@ -34,5 +34,13 @@ reports/*
 !reports/.gitkeep
 outputs/*
 
+# Desktop runtime data & PyInstaller build artifacts
+desktop_data/
+*.db
+*.sqlite3
+desktop/build/
+desktop/dist/
+*.spec
+
 # Notebooks checkpoints
 .ipynb_checkpoints/

@@ -23,6 +23,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0"]
 boosting = ["xgboost>=2.1.0", "lightgbm>=4.5.0"]
+desktop = ["PySide6-Essentials>=6.7.0"]
 
 [project.scripts]
 bugsentinel = "bugsentinel.cli:main"
@@ -35,5 +36,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 addopts = "-ra"

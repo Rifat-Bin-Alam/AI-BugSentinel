@@ -1,0 +1,1 @@
+"""BugSentinel AI Desktop Application."""

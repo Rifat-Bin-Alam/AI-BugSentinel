@@ -3,12 +3,74 @@
 **Intelligent Software Anomaly Detection & Root Cause Analysis**  
 *AI-powered debugging intelligence for developers.*
 
-> **Project Status:** Phase 1 Complete — **Core AI Detection Engine**  
-> Desktop UI (Phase 2) and LLM-powered Root Cause Analysis / Windows packaging (Phase 3) are intentionally deferred to later phases.
+> **Project Status:** **Part 1 (Core ML Engine) & Part 2 (Windows Desktop Application) Complete**  
+> Windows installer / PyInstaller release packaging (Part 3) is intentionally deferred to the final phase.
 
 ---
 
-## Overview
+## Desktop Application (Part 2)
+
+BugSentinel AI now ships with a modern **Windows desktop application** built with **Python + PySide6 (Qt)** and dark frosted-glass aesthetics — powered directly by the validated `random_forest_v2` production engine through [`BugSentinelEngine`](src/bugsentinel/api.py) with **zero retraining or dummy models**.
+
+### Desktop Features
+
+- **Frosted-Glass Dark Developer UI:** Deep navy/obsidian translucent panels, refined cyan/violet/blue accents, collapsible animated navigation sidebar, custom vector logo, native Windows dark title bar, and live theme customization.
+- **Dashboard:** Real-time KPIs and Matplotlib charts (session distribution, severity breakdown, scan activity timeline) derived strictly from local SQLite scan history, attractive empty state, recent anomaly alerts, and a clearly labeled *Historical HDFS_v1 Holdout Benchmark* card.
+- **Scan Logs:** Drag-and-drop single/batch `.log`/`.txt` files or folders, file previews, operating-point selector, background `QThread` worker (`pause` / `resume` / `cancel`), live progress, and safe malformed/empty-file handling.
+- **Detection Results & Explanation Inspector:** Sortable/filterable results table with search, prediction/severity filters, uncalibrated anomaly score bar, contributing ML features, observed log events, clearly labeled **Root-Cause Hypotheses**, investigation steps, optional external AI summary (disabled by default; works 100% offline), and CSV/JSON export.
+- **Simulation Lab:** Deterministic synthetic HDFS scenario generator (9 scenarios including *Missing Lifecycle*, *Repeated Failures*, *Rare Anomalies*, *Mixed Workload*, and *Synthetic Concept Drift*), clearly marked **`SYNTHETIC DATA ONLY`**, evaluated through the real production engine with live confusion matrix, score distribution, and precision/recall/F1/FPR metrics.
+- **Model Insights:** Live metadata from `production_engine.joblib`, real top feature importances, full-timeline model comparison chart, temporal drift overview, hardware specs, and honest HDFS-specific generalization caveats.
+- **Detection History & Settings:** Local SQLite persistence (zero external uploads), reopen/export/delete/clear with confirmation, live theme switching, model switcher, masked optional AI API configuration, and a polished About page.
+
+### Desktop Screenshots
+
+![BugSentinel AI Dashboard](docs/screenshots/01_dashboard.png)
+
+![Scan Logs Workflow](docs/screenshots/02_scan_logs.png)
+
+![Detection Results & AI Explanation Inspector](docs/screenshots/03_detection_results.png)
+
+![Simulation Lab (Synthetic Data Only)](docs/screenshots/04_simulation_lab.png)
+
+![Model Insights & Drift Analysis](docs/screenshots/05_model_insights.png)
+
+![About BugSentinel AI](docs/screenshots/06_about.png)
+
+### Running the Desktop Application
+
+```powershell
+# Activate virtual environment
+.venv\Scripts\Activate.ps1
+
+# Install desktop dependencies (PySide6-Essentials)
+pip install -r requirements-desktop.txt
+
+# Launch BugSentinel AI Desktop
+python desktop/main.py
+```
+
+*(Note: Ensure `models/production_engine.joblib` exists from the Part 1 benchmark run, or select any saved `.joblib` model in Settings.)*
+
+### Desktop Architecture
+
+```text
+desktop/
+├── main.py                         # High-DPI launcher & logging bootstrap
+├── assets/benchmarks/              # Reference Part 1 benchmark CSV & drift JSON
+└── app/
+    ├── paths.py                    # PyInstaller-safe resource/data paths
+    ├── theme.py                    # Dark frosted-glass palette, QSS, DWM dark title bar
+    ├── navigation.py               # Collapsible sidebar & custom vector emblem
+    ├── main_window.py              # Gradient backdrop, top bar, 8-page shell, toast
+    ├── widgets/                    # GlassCard, MetricCard, StatusBadge, ChartCanvas, LogDropZone
+    ├── pages/                      # Dashboard, Scan, Results, Simulation, Insights, History, Settings, About
+    ├── services/                   # DetectionService, ExplanationService, SimulationService, HistoryService, SettingsService
+    └── workers/                    # ScanWorker & SimulationWorker (QThread)
+```
+
+---
+
+## Core ML Engine Overview (Part 1)
 
 Software systems generate thousands to millions of log lines per hour. Manually scanning raw logs to spot subtle failures, rare event sequences, or silent degradations is slow and error-prone.
 
