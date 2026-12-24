@@ -263,6 +263,101 @@ export function ModelInsightsPage() {
             </div>
           </div>
 
+          {/* Full-Timeline Model Comparison Table */}
+          {info.benchmark_summary.length > 0 && (
+            <div className="glass-panel overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-400/15 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    Model Comparison — Full 38.7h HDFS_v1 Timeline Holdout
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Validation-ranked benchmark across 71,883 blocks (43.1k Train / 14.4k Val /
+                    14.4k untouched Holdout).
+                  </p>
+                </div>
+                <Badge tone="normal">Selected: random_forest_v2</Badge>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-400/15 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="px-4 py-2.5">Model</th>
+                      <th className="px-3 py-2.5">Type</th>
+                      <th className="px-3 py-2.5">Val PR-AUC</th>
+                      <th className="px-3 py-2.5">Precision</th>
+                      <th className="px-3 py-2.5">Recall</th>
+                      <th className="px-3 py-2.5">F1</th>
+                      <th className="px-3 py-2.5">PR-AUC</th>
+                      <th className="px-3 py-2.5">FP / FN</th>
+                      <th className="px-3 py-2.5">Train (s)</th>
+                      <th className="px-4 py-2.5">Infer (s)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-400/10">
+                    {info.benchmark_summary.map((row) => {
+                      const runName = String(row.run_name ?? '')
+                      const isProd = runName === info.run_name
+                      return (
+                        <tr
+                          key={runName}
+                          className={
+                            isProd ? 'bg-blue-500/10 font-medium text-white' : 'hover:bg-slate-800/40'
+                          }
+                        >
+                          <td className="px-4 py-2.5 font-mono">
+                            {runName}
+                            {isProd && (
+                              <span className="ml-2 rounded bg-emerald-500/20 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-emerald-300">
+                                PROD
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-400">
+                            {String(row.type ?? (runName.includes('isolation') ? 'unsupervised' : 'supervised')) ===
+                            'unsupervised'
+                              ? 'Unsup'
+                              : 'Sup'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">
+                            {row.val_pr_auc != null ? Number(row.val_pr_auc).toFixed(4) : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">
+                            {row.holdout_precision != null
+                              ? `${(Number(row.holdout_precision) * 100).toFixed(2)}%`
+                              : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">
+                            {row.holdout_recall != null
+                              ? `${(Number(row.holdout_recall) * 100).toFixed(2)}%`
+                              : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">
+                            {row.holdout_f1 != null
+                              ? `${(Number(row.holdout_f1) * 100).toFixed(2)}%`
+                              : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">
+                            {row.holdout_pr_auc != null ? Number(row.holdout_pr_auc).toFixed(4) : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-slate-300">
+                            {row.fp ?? '—'} / {row.fn ?? '—'}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-slate-400">
+                            {row.train_sec != null ? Number(row.train_sec).toFixed(2) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-400">
+                            {row.infer_sec != null ? Number(row.infer_sec).toFixed(3) : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Temporal Drift Analysis */}
           {driftPhases.length > 0 && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

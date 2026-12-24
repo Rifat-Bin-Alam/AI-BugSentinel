@@ -3,466 +3,268 @@
 **Intelligent Software Anomaly Detection & Root Cause Analysis**  
 *AI-powered debugging intelligence for developers.*
 
-> **Project Status:** **Part 1 (Core ML Engine), Part 2 (Windows Desktop App) & Web Dashboard Complete**  
-> Built on the validated `random_forest_v2` production model (`v2.0-20261222_070543`, 255 features) with zero retraining or dummy models.
+> **Release:** **`v1.0.0`** — Complete Local-First Web Application, Validated ML Detection Engine & Portfolio Release  
+> Powered by the validated `random_forest_v2` production model (`v2.0-20261222_070543`, 255 features) trained on the full 38.7-hour LogHub `HDFS_v1` timeline.
 
 ---
 
-## Web Application Dashboard
+## Project Overview
 
-BugSentinel AI is now available as a modern, responsive **full-stack web application** combining a **React + TypeScript + Vite + Tailwind CSS** dark frosted-glass dashboard with a **Python + FastAPI** backend directly wrapping the validated [`BugSentinelEngine`](src/bugsentinel/api.py).
+BugSentinel AI is an end-to-end machine learning log anomaly detection platform that replaces brittle `grep ERROR` triage rules with structured behavioral analysis, chronological temporal validation, concept drift auditing, and evidence-grounded explanations — served through a modern **React + TypeScript + FastAPI** web dashboard running **100% locally** on Windows.
 
-### Web Features
+- **Real ML Engine (Zero Dummy Models):** Directly wraps the validated scikit-learn `random_forest_v2` production engine through [`BugSentinelEngine`](src/bugsentinel/api.py) with no retraining or JavaScript rewrites.
+- **Honest Evaluation & Data Separation:** Clearly separates (1) **Historical `HDFS_v1` Benchmark Results**, (2) **Synthetic Simulation Lab Runs**, and (3) **Actual User-Uploaded Scans**.
+- **Privacy First:** Log parsing, ML inference, and scan history remain strictly local on `localhost` via SQLite WAL. No paid cloud service or AI API key is required.
 
-- **Dashboard:** Live workspace KPIs and Recharts visualizations (session distribution donut, severity breakdown, scan activity timeline), recent scans, recent anomaly alerts, and a clearly separated *Offline HDFS_v1 Holdout Benchmark* reference card.
-- **Log Scanner:** Drag-and-drop or browse `.log` / `.txt` files (UTF-8, max 50 MiB, binary/empty validation), one-click **Scan Bundled HDFS Sample**, operating-point selector (`high_recall`, `balanced_f1`, `high_precision`), max-line cap, background thread-pool processing with live progress polling, and graceful **Backend Offline** recovery banner.
-- **Detection Results & Detail Drawer:** Server-side paginated, searchable, sortable, and filterable results table displaying uncalibrated model scores (`Model Score (Uncal.)`), severity, and prediction tiers. Clicking any row opens a smooth Framer Motion **Detail Drawer** showing ML feature attribution, z-scores, clearly labeled **Root-Cause Hypotheses (Not Confirmed)**, suggested investigation steps, and sample log events, plus CSV/JSON export.
-- **Simulation Lab:** 9 deterministic synthetic HDFS scenarios (including *Mixed Normal & Anomalous Activity*, *Missing Lifecycle*, *Repeated Failures*, *Rare Anomalies*, and *Synthetic Concept Drift*), clearly marked **`SYNTHETIC DATA ONLY`**, evaluated through the real production ML engine with confusion matrix, uncalibrated score histogram, precision/recall/F1/FPR metrics, and generated-log preview.
-- **Model Insights:** Live metadata from `models/production_engine.joblib` (with local filesystem paths stripped), validation-tuned operating points, 4-stage feature engineering & chronological split overview, real estimator feature importances, full-timeline holdout comparison chart, `E21` lifecycle completion shift drift chart, top PSI drifted features, host hardware summary, and honest limitations.
-- **Scan History:** Local SQLite persistence (zero external uploads) with distinct `Real Log` and `Synthetic` badges, toggleable synthetic filter, reopen results, CSV/JSON export, per-row delete, and clear-all confirmation.
-- **About:** Project overview, technology stack, dataset details, honest limitations, and developer links.
+---
 
-### Web Dashboard Screenshots
+## Web Application Features (`v1.0.0`)
 
-![BugSentinel AI Web Dashboard](docs/web_screenshots/01_dashboard.png)
+- **Dashboard:** Live workspace KPIs, session distribution donut, severity breakdown, scan activity timeline, recent scans/alerts, and a clearly labeled *Offline HDFS_v1 Holdout Benchmark* reference card. Graceful `Backend Offline` banner + Retry controls when the API is unreachable.
+- **Log Scanner:** Drag-and-drop or browse `.log` / `.txt` files (UTF-8, max 50 MiB, client + bounded server validation), one-click **Scan Bundled HDFS Sample**, operating-point selector (`balanced_f1`, `high_recall`, `high_precision`), max-line cap, background thread-pool execution with live progress polling, and **Cancel Scan** support.
+- **Detection Results & Detail Drawer:** Server-side paginated (`25` / `50` / `100` rows), searchable, sortable, and filterable table showing uncalibrated model scores (`Model Score (Uncal.)`). Click or press `Enter` on any row to open the slide-over **Detail Drawer** (`Escape` to close) with ML feature attribution, z-scores, labeled **Root-Cause Hypotheses (Not Confirmed)**, investigation steps, and observed log events, plus CSV/JSON export.
+- **Simulation Lab (`SYNTHETIC ONLY`):** 11 deterministic synthetic scenarios (including *Mixed Normal & Anomalous Activity*, *Missing Lifecycle*, *Repeated Failures*, *Rare Anomalies*, *Synthetic Concept Drift*, *Boundary & Edge-Case Sessions*, and *Malformed & Generic Fallback Logs*) evaluated through the real production engine with confusion matrix, uncalibrated score histogram, precision/recall/F1/FPR metrics, generated-log preview, **Inspect Results**, and CSV/JSON export.
+- **Model Insights & Model Comparison:** Live metadata from `models/production_engine.joblib`, validation-tuned operating points, 4-stage feature pipeline overview, real estimator feature importances, full-timeline holdout comparison chart & table, `E21` lifecycle completion shift drift chart, top PSI drifted features, host hardware summary, and honest limitations.
+- **Scan History:** Local SQLite WAL persistence with distinct `Real Log` / `Synthetic` badges, search bar, synthetic filter toggle, reopen results, CSV & JSON export, per-row delete, and clear-all confirmation dialog.
+- **Settings:** Persistent defaults (operating point, page size, max lines, auto-save, reduced motion), local database size & cleanup controls, and optional masked external AI explanation configuration (explicit opt-in, disabled by default).
+- **About:** Project summary, tech stack, model & dataset details, honest limitations, and developer links.
 
-![Log Scanner Workflow](docs/web_screenshots/02_log_scanner.png)
+---
 
-![Detection Results Explorer](docs/web_screenshots/03_detection_results.png)
+## Web Application Screenshots
 
-![Detection Detail Drawer & Root-Cause Hypotheses](docs/web_screenshots/04_detail_drawer.png)
+*All screenshots captured directly from the live `v1.0.0` web application running against the real `random_forest_v2` backend at `1440×900`.*
 
-![Simulation Lab (Synthetic Data Only)](docs/web_screenshots/05_simulation_lab.png)
+| View | Screenshot |
+| :--- | :--- |
+| **Dashboard** | ![BugSentinel AI Dashboard](docs/images/web_01_dashboard.png) |
+| **Log Scanner** | ![BugSentinel AI Log Scanner](docs/images/web_02_log_scanner.png) |
+| **Detection Results** | ![BugSentinel AI Detection Results](docs/images/web_03_detection_results.png) |
+| **Detection Detail & Explanation** | ![BugSentinel AI Detection Detail Drawer](docs/images/web_04_detection_detail.png) |
+| **Simulation Lab (Synthetic)** | ![BugSentinel AI Simulation Lab](docs/images/web_05_simulation_lab.png) |
+| **Model Insights** | ![BugSentinel AI Model Insights](docs/images/web_06_model_insights.png) |
+| **Model Comparison** | ![BugSentinel AI Model Comparison](docs/images/web_07_model_comparison.png) |
+| **Scan History** | ![BugSentinel AI Scan History](docs/images/web_08_scan_history.png) |
+| **Settings** | ![BugSentinel AI Settings](docs/images/web_09_settings.png) |
+| **About** | ![BugSentinel AI About](docs/images/web_10_about.png) |
 
-![Model Insights, Holdout Comparison & Drift Analysis](docs/web_screenshots/06_model_insights.png)
+---
 
-![Scan History (Real vs Synthetic)](docs/web_screenshots/07_scan_history.png)
-
-![About BugSentinel AI](docs/web_screenshots/08_about.png)
-
-### Web Architecture & Technology Stack
+## Architecture & Technology Stack
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript\nVite + Tailwind CSS\nFramer Motion + Recharts"] -->|"REST /api proxy"| API["FastAPI + Uvicorn\nbackend/main.py"]
+    UI["React 18 + TypeScript\nVite 6 + Tailwind CSS\nFramer Motion + Recharts"] -->|"REST /api proxy"| API["FastAPI + Uvicorn\nbackend/main.py"]
     API --> SVC["WebDetectionService\n(thread-safe lock)"]
-    API --> JOBS["ScanJobManager\n(ThreadPoolExecutor)"]
-    API --> DB["WebHistoryStore\n(SQLite local DB)"]
-    SVC --> ML["BugSentinelEngine\nrandom_forest_v2\nmodels/production_engine.joblib"]
-    SVC --> EXP["ExplanationService &\nSimulationService"]
+    API --> JOBS["ScanJobManager\n(ThreadPoolExecutor + cancel)"]
+    API --> DB["WebHistoryStore\n(SQLite WAL: scans + settings)"]
+    SVC --> ML["BugSentinelEngine\nrandom_forest_v2 (CPU)\nmodels/production_engine.joblib"]
+    SVC --> EXP["ExplanationService &\n11 Simulation Scenarios"]
 ```
 
-- **Frontend (`frontend/`):** React 18, TypeScript, Vite 6, Tailwind CSS 3, Framer Motion, Recharts, Lucide React.
-- **Backend (`backend/`):** Python 3.11+ (verified on 3.13.14), FastAPI, Uvicorn, Pydantic v2, SQLite (`backend_data/web_history.db`, gitignored), reusing `src/bugsentinel/api.py` and `desktop/app/services/`.
-
-```text
-backend/
-├── main.py            # FastAPI app, lifespan model loader, CORS, REST endpoints
-├── jobs.py            # Bounded ThreadPoolExecutor async scan job manager
-├── schemas.py         # Pydantic v2 request/response schemas
-├── services.py        # Thread-safe ML wrapper, validation, exports, path stripping
-└── storage.py         # Local SQLite scan history & server-side pagination/filtering
-
-frontend/
-├── index.html
-├── vite.config.ts     # Dev proxy (/api -> http://127.0.0.1:8000)
-└── src/
-    ├── api/           # Typed API client & response interfaces
-    ├── components/    # Sidebar, TopBar, DetailDrawer, StatCard/Badge/OfflineBanner
-    └── pages/         # Dashboard, LogScanner, DetectionResults, SimulationLab, ModelInsights, ScanHistory, About
-```
-
-### Installing & Running the Web Application (Windows)
-
-```powershell
-# 1. Create/activate virtual environment and install backend web dependencies
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-pip install -r requirements-web.txt
-pip install -e .
-
-# 2. Install frontend dependencies
-cd frontend
-npm install
-cd ..
-```
-
-**Start locally using the provided Windows scripts:**
-
-```powershell
-# Terminal 1 — Start FastAPI backend (http://127.0.0.1:8000)
-.\scripts\start_backend.ps1
-# (or double-click scripts\start_backend.bat)
-
-# Terminal 2 — Start React/Vite web dashboard (http://localhost:5173)
-.\scripts\start_frontend.ps1
-# (or double-click scripts\start_frontend.bat)
-
-# Optional — Verify backend and production model health
-.\scripts\check_health.ps1
-```
-
-Open **http://localhost:5173** in your browser. No paid cloud services or external API keys are required.
-
-### REST API Overview
-
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/api/health` | Backend liveness and loaded model status |
-| `GET` | `/api/model/info` | Sanitized model metadata, feature importances, benchmarks, drift JSON |
-| `GET` | `/api/dashboard/summary` | Live scan totals (synthetic excluded by default) + offline holdout reference |
-| `POST` | `/api/scans/upload` | Validate & scan uploaded `.log`/`.txt` file (sync or async job mode) |
-| `POST` | `/api/scans/sample` | Scan bundled `data/sample/hdfs_sample.log` (sync or async job mode) |
-| `GET` | `/api/scans/jobs/{job_id}` | Poll background scan progress, status, and resulting `scan_id` |
-| `GET` | `/api/history` | List local scan history (optionally filtering synthetic runs) |
-| `GET` | `/api/history/{scan_id}/results` | Server-side paginated, filtered, sorted detection records |
-| `GET` | `/api/history/{scan_id}/results/{entity_id}` | Detailed record, ML feature attribution, and root-cause hypotheses |
-| `GET` | `/api/history/{scan_id}/export?format=csv\|json` | Download scan results in CSV or JSON format |
-| `DELETE` | `/api/history/{scan_id}` / `/api/history` | Delete one scan or clear all local history |
-| `GET` / `POST` | `/api/simulation/scenarios` · `/api/simulation/run` | List and run 9 deterministic synthetic scenarios against the real model |
-
-### Recommended Demo Workflow
-
-1. Run `.\scripts\check_health.ps1` to confirm `random_forest_v2` is loaded.
-2. Open **Log Scanner** and click **Scan Bundled HDFS Sample** (`hdfs_sample.log`, 15,000 lines / 1,396 blocks).
-3. Inspect flagged sessions in **Detection Results** and click any row to open the **Detail Drawer**.
-4. Return to **Dashboard** to view updated workspace KPIs and charts.
-5. Open **Simulation Lab** and run **Mixed Normal & Anomalous Activity** (`seed=42`) to evaluate the model on labeled synthetic data.
-6. Explore **Model Insights** to review real feature importances, full-timeline holdout metrics, and temporal drift.
-
-*(Part 2 desktop application remains intact below for reference.)*
-
----
-
-## Desktop Application (Part 2)
-
-BugSentinel AI now ships with a modern **Windows desktop application** built with **Python + PySide6 (Qt)** and dark frosted-glass aesthetics — powered directly by the validated `random_forest_v2` production engine through [`BugSentinelEngine`](src/bugsentinel/api.py) with **zero retraining or dummy models**.
-
-### Desktop Features
-
-- **Frosted-Glass Dark Developer UI:** Deep navy/obsidian translucent panels, refined cyan/violet/blue accents, collapsible animated navigation sidebar, custom vector logo, native Windows dark title bar, and live theme customization.
-- **Dashboard:** Real-time KPIs and Matplotlib charts (session distribution, severity breakdown, scan activity timeline) derived strictly from local SQLite scan history, attractive empty state, recent anomaly alerts, and a clearly labeled *Historical HDFS_v1 Holdout Benchmark* card.
-- **Scan Logs:** Drag-and-drop single/batch `.log`/`.txt` files or folders, file previews, operating-point selector, background `QThread` worker (`pause` / `resume` / `cancel`), live progress, and safe malformed/empty-file handling.
-- **Detection Results & Explanation Inspector:** Sortable/filterable results table with search, prediction/severity filters, uncalibrated anomaly score bar, contributing ML features, observed log events, clearly labeled **Root-Cause Hypotheses**, investigation steps, optional external AI summary (disabled by default; works 100% offline), and CSV/JSON export.
-- **Simulation Lab:** Deterministic synthetic HDFS scenario generator (9 scenarios including *Missing Lifecycle*, *Repeated Failures*, *Rare Anomalies*, *Mixed Workload*, and *Synthetic Concept Drift*), clearly marked **`SYNTHETIC DATA ONLY`**, evaluated through the real production engine with live confusion matrix, score distribution, and precision/recall/F1/FPR metrics.
-- **Model Insights:** Live metadata from `production_engine.joblib`, real top feature importances, full-timeline model comparison chart, temporal drift overview, hardware specs, and honest HDFS-specific generalization caveats.
-- **Detection History & Settings:** Local SQLite persistence (zero external uploads), reopen/export/delete/clear with confirmation, live theme switching, model switcher, masked optional AI API configuration, and a polished About page.
-
-### Desktop Screenshots
-
-![BugSentinel AI Dashboard](docs/screenshots/01_dashboard.png)
-
-![Scan Logs Workflow](docs/screenshots/02_scan_logs.png)
-
-![Detection Results & AI Explanation Inspector](docs/screenshots/03_detection_results.png)
-
-![Simulation Lab (Synthetic Data Only)](docs/screenshots/04_simulation_lab.png)
-
-![Model Insights & Drift Analysis](docs/screenshots/05_model_insights.png)
-
-![About BugSentinel AI](docs/screenshots/06_about.png)
-
-### Running the Desktop Application
-
-```powershell
-# Activate virtual environment
-.venv\Scripts\Activate.ps1
-
-# Install desktop dependencies (PySide6-Essentials)
-pip install -r requirements-desktop.txt
-
-# Launch BugSentinel AI Desktop
-python desktop/main.py
-```
-
-*(Note: Ensure `models/production_engine.joblib` exists from the Part 1 benchmark run, or select any saved `.joblib` model in Settings.)*
-
-### Desktop Architecture
-
-```text
-desktop/
-├── main.py                         # High-DPI launcher & logging bootstrap
-├── assets/benchmarks/              # Reference Part 1 benchmark CSV & drift JSON
-└── app/
-    ├── paths.py                    # PyInstaller-safe resource/data paths
-    ├── theme.py                    # Dark frosted-glass palette, QSS, DWM dark title bar
-    ├── navigation.py               # Collapsible sidebar & custom vector emblem
-    ├── main_window.py              # Gradient backdrop, top bar, 8-page shell, toast
-    ├── widgets/                    # GlassCard, MetricCard, StatusBadge, ChartCanvas, LogDropZone
-    ├── pages/                      # Dashboard, Scan, Results, Simulation, Insights, History, Settings, About
-    ├── services/                   # DetectionService, ExplanationService, SimulationService, HistoryService, SettingsService
-    └── workers/                    # ScanWorker & SimulationWorker (QThread)
-```
-
----
-
-## Core ML Engine Overview (Part 1)
-
-Software systems generate thousands to millions of log lines per hour. Manually scanning raw logs to spot subtle failures, rare event sequences, or silent degradations is slow and error-prone.
-
-**BugSentinel AI (Phase 1)** is a clean, beginner-friendly, reproducible machine learning engine that:
-
-- Reads real-world raw log files (LogHub HDFS format + generic application log fallbacks).
-- Parses unstructured log lines into structured events and extracts normalized templates.
-- Groups events into behavioral sessions (by HDFS `BlockId`, or chronological time windows when block IDs are absent).
-- Extracts **leak-free behavioral + TF-IDF features** fit strictly on training data.
-- Detects anomalies using **Scikit-learn Isolation Forest** (unsupervised primary engine) and includes a **Logistic Regression** supervised baseline for comparison.
-- Outputs clear 3-tier classifications (`Normal`, `Suspicious`, `Anomaly`), uncalibrated anomaly scores, confidence indicators, and severity estimates.
-- Explains *why* a session was flagged using **ML-based perturbation attribution** (measuring how each deviated feature shifts the model's score).
-- Evaluates performance against ground-truth labels with Accuracy, Precision, Recall, F1, ROC-AUC, PR-AUC, Confusion Matrix, and diagnostic Matplotlib plots.
-- Exports detection results to **CSV** and **JSON**.
-
----
-
-## Problem Statement
-
-Developers often rely on brittle regex rules (`grep ERROR`) to triage logs. Static rules miss novel failure patterns, silent hangs, abnormal event frequencies, and rare template sequences that never explicitly say `ERROR`. BugSentinel AI replaces rule-only scanning with a real, modular machine learning pipeline trained on real distributed-system logs.
-
----
-
-## Dataset Source
-
-BugSentinel AI uses the publicly available **LogHub `HDFS_v1`** dataset:
-
-- **Source Repository:** https://github.com/logpai/loghub
-- **Zenodo Archive:** https://zenodo.org/records/8196385/files/HDFS_v1.zip?download=1
-- **Citations:** Xu et al., *Detecting Large-Scale System Problems by Mining Console Logs* (SOSP 2009); Zhu et al., *Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics* (ISSRE 2023).
-
-A small verbatim sample (`data/sample/`, `15,000` raw lines, `1,396` blocks: `1,363` Normal / `33` Anomaly, `~2.03 MiB`) is included in the repository for quick local testing. Full documentation and checksum instructions are in [data/README.md](data/README.md).
-
-Raw datasets (`data/raw/`), processed splits (`data/processed/`), and trained model binaries (`models/`) are gitignored so the repository stays lightweight.
-
----
-
-## System Architecture
-
-```mermaid
-flowchart LR
-    A["Raw Logs\n(.log)"] --> B["LogParser\n(structured events)"]
-    B --> C["Session Aggregation\n(BlockId / time window)"]
-    C --> D["Chronological Split\n(70% train / 30% test)"]
-    D --> E["LogFeatureExtractor\n(behavioral + rarity + TF-IDF)"]
-    E --> F["DetectionEngine\n(IsolationForest / Baseline)"]
-    F --> G["Model Evaluation\n(metrics + plots)"]
-    F --> H["Inference & Explanations\n(CSV / JSON export)"]
-```
-
-See [docs/architecture.md](docs/architecture.md), [docs/feature_engineering.md](docs/feature_engineering.md), and [docs/evaluation_methodology.md](docs/evaluation_methodology.md) for details.
+- **Frontend (`frontend/`):** React 18, TypeScript, Vite 6 (code-split vendor chunks), Tailwind CSS 3, Framer Motion, Recharts, Lucide React, Vitest + React Testing Library.
+- **Backend (`backend/`):** Python 3.11+ (verified on 3.13.14), FastAPI, Uvicorn, Pydantic v2, SQLite WAL, reusing `src/bugsentinel/api.py` and `desktop/app/services/`.
+- **ML Engine (`src/bugsentinel/`):** scikit-learn (`RandomForestClassifier`, `IsolationForest`, `HistGradientBoostingClassifier`, `LogisticRegression`), pandas, NumPy, SciPy, joblib, Matplotlib, psutil.
 
 ### Project Structure
 
 ```text
 BugSentinel/
-├── config/
-│   └── default_config.json         # Configurable paths, features, and model settings
-├── data/
-│   ├── README.md                   # Dataset provenance, schema, and download guide
-│   └── sample/                     # Verbatim 15k-line HDFS_v1 sample + labels + templates
-├── docs/
-│   ├── architecture.md
-│   ├── feature_engineering.md
-│   ├── evaluation_methodology.md
-│   └── images/                     # Actual evaluation charts from the 250k-line run
-├── scripts/
-│   ├── download_dataset.py         # Zenodo HTTP-Range subset/full downloader
-│   ├── prepare_dataset.py          # Parsing, sessionization, chronological split
-│   ├── train_model.py              # Train Isolation Forest & supervised baseline
-│   ├── evaluate_model.py           # Evaluate on held-out test split + generate plots
-│   └── detect_anomalies.py         # Run inference on any log file & export CSV/JSON
-├── src/bugsentinel/
-│   ├── config.py
-│   ├── data_loader.py
-│   ├── log_parser.py
-│   ├── preprocessing.py
-│   ├── feature_engineering.py
-│   ├── detection_engine.py
-│   ├── evaluation.py
-│   ├── reporting.py
-│   ├── cli.py
-│   └── __main__.py
-├── tests/                          # Pytest unit and end-to-end tests
-├── pyproject.toml
-├── requirements.txt
+├── backend/                        # FastAPI REST API, async job manager, SQLite WAL store
+│   ├── main.py                     # Routes, lifespan loader, security headers, optional SPA mount
+│   ├── jobs.py                     # Bounded ThreadPoolExecutor with cancellation support
+│   ├── schemas.py                  # Pydantic v2 schemas (app version 1.0.0)
+│   ├── services.py                 # Thread-safe ML wrapper, validation, CSV formula escaping
+│   ├── storage.py                  # SQLite history, pagination/filtering, masked settings
+│   └── web_simulations.py          # Extra boundary & malformed-log web scenarios
+├── frontend/                       # React + TypeScript + Vite + Tailwind CSS dashboard
+│   ├── vite.config.ts              # /api proxy + manualChunks code splitting
+│   ├── vitest.config.ts            # jsdom test runner config
+│   └── src/
+│       ├── api/                    # Typed client + offline proxy detection
+│       ├── components/             # Sidebar (mobile drawer), TopBar, DetailDrawer, UI primitives
+│       ├── pages/                  # Dashboard, Scanner, Results, Simulation, Insights, History, Settings, About
+│       └── __tests__/              # Vitest + React Testing Library unit tests
+├── src/bugsentinel/                # Part 1 core ML engine (preserved untouched)
+├── desktop/                        # Part 2 PySide6 desktop app (preserved intact)
+├── scripts/                        # Dataset, training, profiling & Windows startup scripts
+├── data/sample/                    # Verbatim 15k-line HDFS_v1 sample + labels + templates
+├── docs/                           # Architecture, evaluation, deployment, release notes, images
+├── tests/                          # Pytest suites (Part 1 ML + Desktop + Backend API)
+├── Dockerfile                      # Multi-stage Node 22 + Python 3.11 deployment container
+├── render.yaml                     # Optional Render Docker blueprint
+├── .env.example                    # Example environment configuration
+├── CHANGELOG.md
 └── LICENSE                         # MIT License
 ```
 
 ---
 
-## Installation
+## Installation & Local Windows Startup
 
-**Requirements:** Python 3.11+ (verified on Python 3.13.14 on Windows).
+**Prerequisites:** Python 3.11+, Node.js 18+/22+, and `models/production_engine.joblib` (generated via the Part 1 training/benchmark script below if not already present locally).
 
-```bash
+```powershell
+# 1. Clone repository
 git clone https://github.com/Rifat-Bin-Alam/AI-BugSentinel.git
 cd AI-BugSentinel
 
+# 2. Set up Python virtual environment & backend dependencies
 python -m venv .venv
-# Windows PowerShell:
 .venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
-
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-web.txt
 pip install -e .
+
+# 3. Install frontend dependencies
+cd frontend
+npm install
+cd ..
 ```
+
+### Launch on Windows 11
+
+```powershell
+# Recommended — One-command launcher (starts backend + frontend, waits for model, opens browser)
+.\scripts\start_bugsentinel.ps1
+# (or double-click scripts\start_bugsentinel.bat)
+```
+
+**Manual / individual scripts:**
+
+```powershell
+# Terminal 1 — FastAPI backend (http://127.0.0.1:8000)
+.\scripts\start_backend.ps1
+
+# Terminal 2 — React/Vite dashboard (http://localhost:5173)
+.\scripts\start_frontend.ps1
+
+# Optional — Verify backend & production model health
+.\scripts\check_health.ps1
+```
+
+Open **http://localhost:5173** in your browser. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for single-process production mode (`BUGSENTINEL_SERVE_FRONTEND=1`), Docker, and optional cloud hosting instructions.
 
 ---
 
-## Quick Demo (Exact Terminal Commands)
+## 10-Step Demonstration Workflow (Recruiters & Reviewers)
 
-### 1. Download the Reproducible LogHub `HDFS_v1` Subset (250,000 lines)
-
-```bash
-python scripts/download_dataset.py --mode subset --max-lines 250000 --also-create-sample --sample-lines 15000
-```
-
-### 2. Prepare Structured Sessions & Chronological Train/Test Splits
-
-```bash
-python scripts/prepare_dataset.py \
-  --log-file data/raw/hdfs_v1/HDFS_subset.log \
-  --labels-file data/raw/hdfs_v1/anomaly_label.csv \
-  --templates-file data/raw/hdfs_v1/HDFS.log_templates.csv \
-  --output-dir data/processed \
-  --test-size 0.30 \
-  --trim-tail-seconds 120
-```
-
-### 3. Train Detection Models
-
-```bash
-python scripts/train_model.py --model all
-```
-
-### 4. Evaluate on the Held-Out Test Split
-
-```bash
-python scripts/evaluate_model.py --model all
-```
-
-### 5. Run Anomaly Detection & Export CSV/JSON
-
-```bash
-python scripts/detect_anomalies.py \
-  --log-file data/sample/hdfs_sample.log \
-  --labels-file data/sample/hdfs_sample_labels.csv \
-  --templates-file data/sample/hdfs_templates.csv \
-  --output-dir outputs/demo \
-  --top-k 8
-```
-
-*(You can also run the same workflow using `python -m bugsentinel prepare|train|evaluate|detect ...` or using only the committed `data/sample/` files without downloading the 250k subset.)*
-
-### 6. Run Tests
-
-```bash
-pytest -v
-```
+1. Launch BugSentinel AI with `.\scripts\start_bugsentinel.ps1`.
+2. Open the **Dashboard** and confirm the green `random_forest_v2` pill in the top bar.
+3. Navigate to **Log Scanner**.
+4. Upload a supported `.log`/`.txt` HDFS file — or click **Scan Bundled HDFS Sample** (`hdfs_sample.log`, 15,000 lines / 1,396 blocks).
+5. Watch live background job progress (or test **Cancel Scan**).
+6. Inspect predictions, severity filters, and uncalibrated scores in **Detection Results**.
+7. Click any session row (or press `Enter`) to inspect ML feature attribution and root-cause hypotheses in the **Detail Drawer** (`Escape` to close).
+8. Review **Model Insights** and the full-timeline **Model Comparison** chart & table, plus **Simulation Lab** (`SYNTHETIC ONLY`).
+9. Export detection results via **Export CSV** or **Export JSON**.
+10. Open **Scan History** to search, reopen, export, or manage saved local scans.
 
 ---
 
-## Actual Evaluation Results
+## REST API Overview
 
-Full benchmarking methodology, root-cause analysis of Phase 1 prefix truncation, leakage checks, hardware utilization, and threshold trade-offs are documented in [docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md).
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Backend liveness, version (`1.0.0`), and loaded model status |
+| `GET` | `/api/model/info` | Sanitized model metadata, feature importances, benchmarks, drift summary |
+| `GET` | `/api/dashboard/summary` | Live scan totals (excludes synthetic by default) + offline holdout reference |
+| `GET` / `PUT` | `/api/settings` | Read/update persisted local preferences (API keys masked, never plaintext) |
+| `POST` | `/api/settings/reset` | Restore safe local defaults and clear any stored API key |
+| `POST` | `/api/scans/upload` | Validate & scan uploaded `.log`/`.txt` file (bounded 50 MiB read) |
+| `POST` | `/api/scans/sample` | Scan bundled `data/sample/hdfs_sample.log` (sync or async job mode) |
+| `GET` / `POST` | `/api/scans/jobs/{job_id}` · `/cancel` | Poll background scan status or cancel cleanly without saving history |
+| `GET` | `/api/history` | List/search local scan history (`?include_synthetic=&search=`) |
+| `GET` | `/api/history/{scan_id}/results` | Server-side paginated, filtered, sorted detection records |
+| `GET` | `/api/history/{scan_id}/results/{entity_id}` | Detailed record, ML feature attribution, and root-cause hypotheses |
+| `GET` | `/api/history/{scan_id}/export?format=csv\|json` | Download results (CSV neutralized against formula injection) |
+| `DELETE` | `/api/history/{scan_id}` / `/api/history` | Delete one scan or clear all local history |
+| `GET` / `POST` | `/api/simulation/scenarios` · `/run` | List and run 11 deterministic synthetic scenarios against the real model |
 
-### Phase 1 Baseline (Truncated 250k-Line Prefix, `5,490` Test Blocks)
+---
 
-| Model | Precision | Recall | F1 | ROC-AUC | PR-AUC | TN | FP | FN | TP |
+## Dataset, Feature Engineering & Honest Benchmark Results
+
+**Dataset:** LogHub `HDFS_v1` (11.17M raw lines, 575,061 blocks, 38.7h trace; [logpai/loghub](https://github.com/logpai/loghub), [Zenodo](https://zenodo.org/records/8196385/files/HDFS_v1.zip?download=1)). Provenance and schema are in [data/README.md](data/README.md).
+
+**Feature Pipeline (255 features, leak-free):**
+1. Structured log parsing & template extraction (`E1`–`E29` with generic app-log fallback).
+2. Per-session aggregation (31 behavioral features: duration, burst rate, message length, warnings, fault keywords, entropy).
+3. Training-only rarity features (8 unigram, bigram, and boundary rarity metrics fit strictly on the training split).
+4. Template occurrence counts, per-session ratios, and L2-normalized TF-IDF unigrams/bigrams.
+
+**Chronological Validation & Drift (`71,883` stride-8 blocks):**
+- Train: `43,129` blocks (earliest 60%) · Validation: `14,377` blocks (next 20%, used for model selection and all 3 operating thresholds) · Holdout: `14,377` blocks (final 20%, untouched).
+- Substantial temporal drift occurred in Decile 8: normal `E21` block deletion rate dropped from `93.3%` (Train) to `15.1%` (Holdout Decile 8).
+
+| Model | Type | Val PR-AUC | Holdout Prec | Holdout Rec | Holdout F1 | Holdout PR-AUC | FP / FN | Train (s) | Infer (s) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `isolation_forest` (unsupervised) | 0.9845 | 0.4686 | 0.6350 | 0.7556 | 0.5751 | 5217 | 2 | 144 | 127 |
-| `supervised_logistic_regression` | 0.2568 | 0.5535 | 0.3509 | 0.7789 | 0.5699 | 4785 | 434 | 121 | 150 |
+| **`random_forest_v2`** *(production)* | Sup | **1.0000** | **100.00%** | 99.03% | **99.51%** | **1.0000** | **0 / 2** | 2.07 | 0.073 |
+| `extra_trees_v2` | Sup | 1.0000 | 100.00% | 98.54% | 99.27% | 1.0000 | 0 / 3 | 2.68 | 0.086 |
+| `hist_gradient_boosting_v2` | Sup | 1.0000 | 100.00% | 98.54% | 99.27% | 0.9985 | 0 / 3 | 1.45 | 0.011 |
+| `lightgbm_cpu_v2` | Sup | 1.0000 | 97.63% | **100.00%** | 98.80% | 1.0000 | 5 / 0 | 2.99 | 0.029 |
+| `xgboost_gpu_v2` *(RTX 3060 CUDA)* | Sup | 1.0000 | 95.77% | 99.03% | 97.37% | 0.9993 | 9 / 2 | 1.37 | 0.047 |
+| `xgboost_cpu_v2` | Sup | 1.0000 | 95.77% | 99.03% | 97.37% | 0.9993 | 9 / 2 | 3.09 | 0.015 |
+| `logistic_regression_v2` | Sup | 1.0000 | 96.21% | 98.54% | 97.36% | 0.9991 | 8 / 3 | **0.56** | **0.005** |
+| `isolation_forest_v2_tuned` | Unsup | 0.5308 | 14.53% | 79.13% | 24.55% | 0.7198 | 959 / 43 | 3.03 | 0.541 |
+| `isolation_forest_v1_baseline` | Unsup | 0.5329 | 11.43% | 75.73% | 19.86% | 0.7029 | 1209 / 50 | 1.04 | 0.221 |
 
-*(Inspection revealed `130 / 271` test anomalies had identical normal 13-event prefixes inside the first 250k lines because their actual failures happened hours later.)*
+Full benchmarking, Phase 1 baseline comparison, threshold trade-offs, and drift findings are documented in [docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md).
 
-### Full 38.7-Hour Timeline Robustness Benchmark (`71,883` Blocks: `43.1k` Train / `14.4k` Val / `14.4k` Later-Time Holdout)
+---
 
-Model selection and all 3 operating-point thresholds (`high_recall`, `balanced_f1`, `high_precision`) were chosen **strictly on Validation (Deciles 6–7)**. Holdout (**Deciles 8–9**, severe `E21` deletion-rate drift from `93.3%` down to `15.1%` in Decile 8) remained completely untouched:
+## Privacy & Security
 
-| Model | Type | Val PR-AUC | Holdout Prec | Holdout Rec | Holdout F1 | Holdout PR-AUC | TN | FP | FN | TP | Train (s) | Infer (s) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`random_forest_v2`** *(production)* | Sup | **1.0000** | **1.0000** | 0.9903 | **0.9951** | **1.0000** | 14171 | **0** | 2 | 204 | 2.07 | 0.073 |
-| `extra_trees_v2` | Sup | 1.0000 | 1.0000 | 0.9854 | 0.9927 | 1.0000 | 14171 | 0 | 3 | 203 | 2.68 | 0.086 |
-| `hist_gradient_boosting_v2` | Sup | 1.0000 | 1.0000 | 0.9854 | 0.9927 | 0.9985 | 14171 | 0 | 3 | 203 | 1.45 | 0.011 |
-| `lightgbm_cpu_v2` | Sup | 1.0000 | 0.9763 | **1.0000** | 0.9880 | 1.0000 | 14166 | 5 | **0** | **206** | 2.99 | 0.029 |
-| `xgboost_gpu_v2` *(RTX 3060 CUDA)* | Sup | 1.0000 | 0.9577 | 0.9903 | 0.9737 | 0.9993 | 14162 | 9 | 2 | 204 | 1.37 | 0.047 |
-| `xgboost_cpu_v2` | Sup | 1.0000 | 0.9577 | 0.9903 | 0.9737 | 0.9993 | 14162 | 9 | 2 | 204 | 3.09 | 0.015 |
-| `logistic_regression_v2` | Sup | 1.0000 | 0.9621 | 0.9854 | 0.9736 | 0.9991 | 14163 | 8 | 3 | 203 | **0.56** | **0.005** |
-| `isolation_forest_v2_tuned` | Unsup | 0.5308 | 0.1453 | 0.7913 | 0.2455 | 0.7198 | 13212 | 959 | 43 | 163 | 3.03 | 0.541 |
-| `isolation_forest_v1_baseline` | Unsup | 0.5329 | 0.1143 | 0.7573 | 0.1986 | 0.7029 | 12962 | 1209 | 50 | 156 | 1.04 | 0.221 |
-
-- **Zero-shot ultra-rare unseen anomaly types (`11, 17, 23, 24, 28, 30`):** `random_forest_v2` caught **`11 / 12` (`91.67%`)**; `isolation_forest_v1_baseline` flagged **`11 / 12` (`91.67%`)** across `Anomaly + Suspicious`.
-- **Desktop Integration API:**
-
-```python
-from bugsentinel import BugSentinelEngine
-
-engine = BugSentinelEngine.load("models/production_engine.joblib")
-metadata = engine.get_model_metadata()
-result = engine.predict_log_file("data/sample/hdfs_sample.log", operating_point="balanced_f1")
-```
-
-> **Important:** Anomaly scores and confidence indicators are **uncalibrated model outputs**, not calibrated probabilities. Full temporal drift analysis and limitations are in [docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md).
-
-### Full-Timeline Benchmark & Drift Commands
-
-```bash
-# Optional boosting + CUDA libraries (CPU-only machines work without these)
-pip install -r requirements-optional.txt
-
-# Extract full 38.7h HDFS_v1 timeline (chronological stride=8) + rare unseen stress blocks
-python scripts/download_dataset.py --mode full-timeline --stride 8
-
-# Prepare chronological 60/20/20 Train/Val/Test split
-python scripts/prepare_dataset.py \
-  --log-file data/raw/hdfs_v1/HDFS_full_timeline_stride8.log \
-  --labels-file data/raw/hdfs_v1/anomaly_label.csv \
-  --templates-file data/raw/hdfs_v1/HDFS.log_templates.csv \
-  --output-dir data/processed_full_timeline \
-  --val-size 0.20 --test-size 0.20 --trim-tail-seconds 0
-
-# Run validation-ranked benchmark, drift audit, and rare-type zero-shot test
-python scripts/benchmark_models.py --data-dir data/processed_full_timeline
-```
-
-### Diagnostic Plots
-
-![Temporal Drift Analysis](docs/images/drift_analysis_phases.png)
-
-![Full-Timeline Model Comparison](docs/images/full_timeline_model_comparison.png)
-
-![Full-Timeline Precision-Recall Curves](docs/images/full_timeline_pr_curves.png)
-
-![Production Model Holdout Confusion Matrix](docs/images/confusion_matrix_production_holdout.png)
+- **Local by default:** Uploaded logs stay on your machine and are never transmitted to external AI APIs.
+- **No code execution:** Uploaded files are decoded strictly as plain UTF-8 text (binary null-byte and `.log`/`.txt` extension checks, bounded `50 MiB` read).
+- **Safe exports & headers:** CSV exports neutralize spreadsheet formulas (`=`, `+`, `@`, `\t`, `\r`, unsafe `-`); HTTP responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+- **No leaked paths or secrets:** Local filesystem paths are stripped from API metadata, errors, and JSON exports; optional external AI API keys are stored locally in SQLite and returned strictly masked (`••••xxxx`).
 
 ---
 
 ## Known Limitations
 
-- **Truncated / in-flight sessions:** Running a model trained on completed blocks directly on a short prefix slice (such as `data/sample/hdfs_sample.log` with `trim_tail_seconds=0`) flags many normal in-progress blocks as short anomalies (`393` false positives in the 15k-line prefix demo because blocks at the end of the file had only 2–4 events). Streaming inference in later phases should track session completion state or timeout windows.
-- **Conservative recall on Isolation Forest:** The 97th-percentile threshold achieves very high precision (`0.9845`, only 2 FPs) but misses `144` of `271` anomalies (`FNR = 0.5314`).
-- **Uncalibrated scores:** Anomaly scores and confidence tiers indicate relative distance from the training decision boundary, not true failure probabilities.
-- **Single benchmark domain:** Phase 1 models are trained and evaluated on a `250,000`-line prefix of LogHub `HDFS_v1` (out of 11.17M total lines). Generalization to unrelated log formats (Kubernetes, web servers, Windows Event Logs) requires retraining on domain-specific logs.
+- **HDFS-specific training:** Evaluation metrics apply solely to LogHub `HDFS_v1` (whose ground-truth labels derive from handcrafted rules). They do not establish universal accuracy across unrelated log formats (Kubernetes, web servers, Windows Event Logs).
+- **Uncalibrated scores:** Model scores indicate relative anomaly ranking, not calibrated failure probabilities.
+- **Truncated / in-flight sessions:** Short prefix slices (such as `data/sample/hdfs_sample.log`) flag incomplete normal blocks because training blocks represent completed lifecycles (`397` anomalies flagged on the 15k-line prefix demo).
+- **CPU perturbation overhead:** Generating per-anomaly perturbation attribution takes ~43s for the 15k-line prefix demo (397 flagged blocks) on CPU.
+- **No live public cloud URL:** Deployment configs (`Dockerfile`, `render.yaml`) are verified and ready, but the app is not currently hosted publicly.
 
 ---
 
-## 3-Phase Roadmap
+## Testing & Verification Commands
 
-- **Phase 1 — Core AI Detection Engine (Complete):** Structured log parsing, leak-free feature engineering, Isolation Forest + supervised baseline, evaluation pipeline, ML-based explanations, CSV/JSON exports, pytest suite, and CLI demo.
-- **Phase 2 — Desktop Application & Interactive Triage (Planned):** Local desktop UI for drag-and-drop log analysis, interactive score threshold tuning, filtering, and visual session inspection.
-- **Phase 3 — LLM Root Cause Analysis & Windows Packaging (Planned):** Optional LLM-assisted root cause summaries, remediation suggestions, and packaged Windows executable distribution.
+```powershell
+# Backend, ML engine & Desktop tests (Pytest)
+$env:QT_QPA_PLATFORM = "offscreen"
+.\.venv\Scripts\python.exe -m pytest -v
+
+# Frontend unit tests (Vitest + React Testing Library)
+npm --prefix frontend test
+
+# Frontend production build
+npm --prefix frontend run build
+
+# Performance & memory profiling
+.\.venv\Scripts\python.exe scripts/profile_web_performance.py
+```
 
 ---
 
-## License
+## Future Improvements
 
-This project is licensed under the **MIT License** — see [LICENSE](LICENSE).
+- Multi-domain training presets (Kubernetes, Nginx, Linux Syslog) alongside HDFS.
+- Streaming session-completion windows to cut false positives on in-flight logs.
+- Optional user-enabled LLM root-cause summaries via the existing Settings configuration.
+- Containerized public demo hosting with persistent artifact storage.
 
 ---
 
-## Developer
+## License & Developer
+
+Licensed under the **MIT License** — see [LICENSE](LICENSE).  
+Release notes: [CHANGELOG.md](CHANGELOG.md) · [docs/RELEASE_NOTES_v1.0.0.md](docs/RELEASE_NOTES_v1.0.0.md) · [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 
 **Rifat Bin Alam**  
 - Portfolio: https://rifat-bin-alam.vercel.app/  
-- GitHub: https://github.com/Rifat-Bin-Alam
+- GitHub: https://github.com/Rifat-Bin-Alam/AI-BugSentinel

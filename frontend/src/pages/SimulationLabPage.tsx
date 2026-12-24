@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, FlaskConical, Loader2, Play } from 'lucide-react'
+import { AlertTriangle, Download, Eye, FlaskConical, Loader2, Play } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -11,24 +11,37 @@ import {
 } from 'recharts'
 import { api, ApiError } from '../api/client'
 import type { SimulationRunResponse, SimulationScenario } from '../api/types'
-import { Badge, StatCard } from '../components/ui'
+import { BackendOfflineBanner, Badge, StatCard } from '../components/ui'
 
 interface SimulationLabPageProps {
   backendOnline: boolean
+  defaultOperatingPoint?: string
+  onRetryHealth: () => void
   onSimulationSaved: () => void
+  onInspectScan?: (scanId: number) => void
 }
 
-export function SimulationLabPage({ backendOnline, onSimulationSaved }: SimulationLabPageProps) {
+export function SimulationLabPage({
+  backendOnline,
+  defaultOperatingPoint = 'balanced_f1',
+  onRetryHealth,
+  onSimulationSaved,
+  onInspectScan,
+}: SimulationLabPageProps) {
   const [scenarios, setScenarios] = useState<SimulationScenario[]>([])
   const [scenarioKey, setScenarioKey] = useState('mixed_workload')
   const [numBlocks, setNumBlocks] = useState(80)
   const [anomalyRatio, setAnomalyRatio] = useState(0.3)
   const [seed, setSeed] = useState(42)
-  const [operatingPoint, setOperatingPoint] = useState('balanced_f1')
+  const [operatingPoint, setOperatingPoint] = useState(defaultOperatingPoint)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SimulationRunResponse | null>(null)
   const [tab, setTab] = useState<'overview' | 'table' | 'logs'>('overview')
+
+  useEffect(() => {
+    setOperatingPoint(defaultOperatingPoint)
+  }, [defaultOperatingPoint])
 
   useEffect(() => {
     api
@@ -79,6 +92,7 @@ export function SimulationLabPage({ backendOnline, onSimulationSaved }: Simulati
 
   return (
     <div className="space-y-6">
+      {!backendOnline && <BackendOfflineBanner onRetry={onRetryHealth} />}
       {/* Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-400/35 bg-violet-500/10 px-5 py-3.5">
         <div className="flex items-center gap-3 text-sm text-violet-100">
@@ -238,24 +252,53 @@ export function SimulationLabPage({ backendOnline, onSimulationSaved }: Simulati
           </div>
 
           <div className="glass-panel overflow-hidden">
-            <div className="flex border-b border-slate-400/15 px-4">
-              {[
-                { k: 'overview', label: 'Confusion Matrix & Scores' },
-                { k: 'table', label: `Expected vs Predicted (${result.predictions.length})` },
-                { k: 'logs', label: `Generated Logs (${result.total_generated_lines} lines)` },
-              ].map((t) => (
-                <button
-                  key={t.k}
-                  onClick={() => setTab(t.k as 'overview' | 'table' | 'logs')}
-                  className={`border-b-2 px-4 py-3 text-xs font-semibold transition ${
-                    tab === t.k
-                      ? 'border-blue-500 text-blue-300'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-400/15 px-4">
+              <div className="flex flex-wrap">
+                {[
+                  { k: 'overview', label: 'Confusion Matrix & Scores' },
+                  { k: 'table', label: `Expected vs Predicted (${result.predictions.length})` },
+                  { k: 'logs', label: `Generated Logs (${result.total_generated_lines} lines)` },
+                ].map((t) => (
+                  <button
+                    key={t.k}
+                    onClick={() => setTab(t.k as 'overview' | 'table' | 'logs')}
+                    className={`border-b-2 px-4 py-3 text-xs font-semibold transition ${
+                      tab === t.k
+                        ? 'border-blue-500 text-blue-300'
+                        : 'border-transparent text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {result.scan_id !== null && (
+                <div className="flex items-center gap-2 py-2">
+                  {onInspectScan && (
+                    <button
+                      onClick={() => onInspectScan(result.scan_id!)}
+                      className="btn-secondary px-2.5 py-1 text-[11px]"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Inspect Results
+                    </button>
+                  )}
+                  <a
+                    href={api.exportUrl(result.scan_id, 'csv')}
+                    className="btn-secondary px-2.5 py-1 text-[11px]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    CSV
+                  </a>
+                  <a
+                    href={api.exportUrl(result.scan_id, 'json')}
+                    className="btn-secondary px-2.5 py-1 text-[11px]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    JSON
+                  </a>
+                </div>
+              )}
             </div>
 
             {tab === 'overview' && cm && (

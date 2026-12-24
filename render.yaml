@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: bugsentinel-ai
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: BUGSENTINEL_SERVE_FRONTEND
+        value: "1"
+      - key: BUGSENTINEL_WEB_DB
+        value: /data/web_history.db
+      - key: PYTHON_VERSION
+        value: "3.11"
+    disk:
+      name: bugsentinel-data
+      mountPath: /data
+      sizeGB: 1

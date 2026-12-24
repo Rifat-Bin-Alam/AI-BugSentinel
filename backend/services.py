@@ -9,6 +9,7 @@ import logging
 import re
 import threading
 import time
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -16,6 +17,12 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
+from backend.schemas import APP_VERSION
+from backend.web_simulations import (
+    WEB_EXTRA_SCENARIO_MAP,
+    WEB_EXTRA_SCENARIOS,
+    generate_web_extra_scenario,
+)
 from bugsentinel import BugSentinelEngine
 from bugsentinel.hardware import detect_hardware_profile
 from desktop.app.services.explanation_service import ExplanationService
@@ -44,6 +51,28 @@ def _sanitize_filename(name: str) -> str:
     base = Path(name or "uploaded.log").name
     cleaned = re.sub(r"[^\w.\- ()]", "_", base).strip()
     return cleaned or "uploaded.log"
+
+
+def _sanitize_error_message(exc: Exception) -> str:
+    msg = str(exc) or exc.__class__.__name__
+    msg = re.sub(r"[A-Za-z]:\\[^\s'\"]+", "[local-path]", msg)
+    msg = re.sub(r"/(?:home|Users|var|tmp|opt|app)/[^\s'\"]+", "[local-path]", msg)
+    return msg[:300]
+
+
+def _neutralize_csv_cell(value: Any, allow_leading_minus_number: bool = False) -> Any:
+    """Prevent spreadsheet formula injection on exported CSV cells."""
+    if not isinstance(value, str) or not value:
+        return value
+    first = value[0]
+    if first in ("=", "+", "@", "\t", "\r"):
+        return "'" + value
+    if first == "-":
+        if allow_leading_minus_number:
+            # Keep numeric strings like "-0.1234" or HDFS IDs like "blk_-123" safe.
+            return value
+        return "'" + value
+    return value
 
 
 def _get_templates_path() -> Path | None:
@@ -92,7 +121,7 @@ class WebDetectionService:
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self._engine = None
-                self._load_error = f"Failed to load production model: {exc}"
+                self._load_error = f"Failed to load production model: {_sanitize_error_message(exc)}"
             logger.exception("Model startup load failed")
 
     @property
@@ -110,7 +139,7 @@ class WebDetectionService:
                 "model_loaded": False,
                 "model_name": "unavailable",
                 "model_version": "unknown",
-                "app_version": "2.1.0",
+                "app_version": APP_VERSION,
                 "error": self._load_error or "Model not loaded",
             }
         meta = self._engine.get_model_metadata()
@@ -119,7 +148,7 @@ class WebDetectionService:
             "model_loaded": True,
             "model_name": str(meta.get("run_name", "unknown")),
             "model_version": str(meta.get("model_version", "unknown")),
-            "app_version": "2.1.0",
+            "app_version": APP_VERSION,
             "error": None,
         }
 
@@ -268,7 +297,12 @@ class WebDetectionService:
 
         templates_path = _get_templates_path()
         t0 = time.perf_counter()
-        with self._lock:
+        with self._lock, warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r".*sklearn\.utils\.parallel\.delayed.*",
+                category=UserWarning,
+            )
             result = self._engine.predict_log_lines(
                 lines=lines,
                 templates_path=templates_path,
@@ -317,6 +351,7 @@ class WebDetectionService:
 
     @staticmethod
     def list_simulation_scenarios() -> list[dict[str, Any]]:
+        all_scenarios = [*SCENARIOS, *WEB_EXTRA_SCENARIOS]
         return [
             {
                 "key": sc.key,
@@ -325,7 +360,7 @@ class WebDetectionService:
                 "default_blocks": sc.default_blocks,
                 "default_anomaly_ratio": sc.default_anomaly_ratio,
             }
-            for sc in SCENARIOS
+            for sc in all_scenarios
         ]
 
     def run_simulation(
@@ -336,7 +371,7 @@ class WebDetectionService:
         seed: int = 42,
         operating_point: str = "balanced_f1",
     ) -> dict[str, Any]:
-        if scenario_key not in SCENARIO_MAP:
+        if scenario_key not in SCENARIO_MAP and scenario_key not in WEB_EXTRA_SCENARIO_MAP:
             raise ValueError(f"Unknown simulation scenario '{scenario_key}'.")
         if self._engine is None:
             raise RuntimeError(self._load_error or "Production ML model is not loaded.")
@@ -344,17 +379,30 @@ class WebDetectionService:
         from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score
         from desktop.app.services.simulation_service import SimulationService
 
-        sim_gen = SimulationService().generate_scenario(
-            scenario_key=scenario_key,
-            num_blocks=num_blocks,
-            anomaly_ratio=anomaly_ratio,
-            seed=seed,
-        )
+        if scenario_key in WEB_EXTRA_SCENARIO_MAP:
+            sim_gen = generate_web_extra_scenario(
+                scenario_key=scenario_key,
+                num_blocks=num_blocks,
+                anomaly_ratio=anomaly_ratio,
+                seed=seed,
+            )
+        else:
+            sim_gen = SimulationService().generate_scenario(
+                scenario_key=scenario_key,
+                num_blocks=num_blocks,
+                anomaly_ratio=anomaly_ratio,
+                seed=seed,
+            )
         expected = sim_gen["expected_labels"]
 
         templates_path = _get_templates_path()
         t0 = time.perf_counter()
-        with self._lock:
+        with self._lock, warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r".*sklearn\.utils\.parallel\.delayed.*",
+                category=UserWarning,
+            )
             result = self._engine.predict_log_lines(
                 lines=sim_gen["lines"],
                 templates_path=templates_path,
@@ -422,7 +470,14 @@ class WebDetectionService:
         writer = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
         writer.writeheader()
         for row in predictions:
-            writer.writerow(row)
+            safe_row = {
+                k: _neutralize_csv_cell(
+                    row.get(k),
+                    allow_leading_minus_number=(k in {"anomaly_score", "event_count"}),
+                )
+                for k in cols
+            }
+            writer.writerow(safe_row)
         return buf.getvalue().encode("utf-8")
 
     @staticmethod

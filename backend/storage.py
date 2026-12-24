@@ -1,4 +1,4 @@
-"""SQLite-backed scan history & server-side pagination/filtering for the web API."""
+"""SQLite-backed scan history, settings persistence, and server-side pagination/filtering."""
 
 from __future__ import annotations
 
@@ -37,7 +37,36 @@ CREATE TABLE IF NOT EXISTS web_scans (
     results_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_web_scans_created_at ON web_scans(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS web_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "default_operating_point": "balanced_f1",
+    "default_page_size": 50,
+    "default_max_lines": 0,
+    "auto_save_history": True,
+    "show_synthetic_in_history": True,
+    "reduced_motion": False,
+    "external_ai_enabled": False,
+    "external_ai_provider": "none",
+    "external_ai_endpoint": "",
+    "external_ai_model": "",
+    "external_ai_api_key": "",
+}
+
+
+def _mask_secret(secret: str) -> str:
+    s = (secret or "").strip()
+    if not s:
+        return ""
+    if len(s) >= 6:
+        return f"••••{s[-4:]}"
+    return "••••"
 
 
 def default_db_path() -> Path:
@@ -48,18 +77,20 @@ def default_db_path() -> Path:
 
 
 class WebHistoryStore:
-    """Thread-safe local SQLite store for scan summaries and detailed results."""
+    """Thread-safe local SQLite store for scan summaries, detailed results, and settings."""
 
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or default_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.executescript(_SCHEMA_SQL)
 
     @contextlib.contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(str(self.db_path), timeout=15.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=15000;")
         try:
             with conn:
                 yield conn
@@ -127,8 +158,23 @@ class WebHistoryStore:
             )
             return int(cur.lastrowid)
 
-    def list_scans(self, include_synthetic: bool = True, limit: int = 100) -> list[dict[str, Any]]:
-        where = "" if include_synthetic else "WHERE is_synthetic = 0"
+    def list_scans(
+        self, include_synthetic: bool = True, limit: int = 100, search: str = ""
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_synthetic:
+            clauses.append("is_synthetic = 0")
+        q = search.strip().lower()
+        if q:
+            clauses.append(
+                "(LOWER(source_name) LIKE ? OR LOWER(model_name) LIKE ? OR LOWER(operating_point) LIKE ?)"
+            )
+            like = f"%{q}%"
+            params.extend([like, like, like])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(int(limit))
+
         with self._connect() as conn:
             rows = conn.execute(
                 f"""
@@ -140,7 +186,7 @@ class WebHistoryStore:
                 FROM web_scans {where}
                 ORDER BY created_at DESC, id DESC LIMIT ?
                 """,
-                (int(limit),),
+                params,
             ).fetchall()
 
         out: list[dict[str, Any]] = []
@@ -212,7 +258,9 @@ class WebHistoryStore:
             filtered.sort(key=lambda r: str(r.get("predicted_label", "")), reverse=reverse)
         elif sort_by == "severity_estimate":
             sev_rank = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}
-            filtered.sort(key=lambda r: sev_rank.get(str(r.get("severity_estimate", "")), 0), reverse=reverse)
+            filtered.sort(
+                key=lambda r: sev_rank.get(str(r.get("severity_estimate", "")), 0), reverse=reverse
+            )
         elif sort_by == "first_timestamp":
             filtered.sort(key=lambda r: str(r.get("first_timestamp") or ""), reverse=reverse)
 
@@ -223,7 +271,6 @@ class WebHistoryStore:
         start = (page - 1) * page_size
         page_items = filtered[start : start + page_size]
 
-        # Return lightweight rows for table speed (full evidence via detail endpoint).
         compact_items = [
             {
                 "entity_id": r.get("entity_id"),
@@ -256,7 +303,9 @@ class WebHistoryStore:
             "items": compact_items,
         }
 
-    def get_result_by_entity(self, scan_id: int, entity_id: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    def get_result_by_entity(
+        self, scan_id: int, entity_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         scan = self.get_scan(scan_id)
         if scan is None:
             return None
@@ -292,7 +341,10 @@ class WebHistoryStore:
             for pred in bundle.get("predictions", []):
                 sev = str(pred.get("severity_estimate", "Low"))
                 severity_counts[sev] = severity_counts.get(sev, 0) + 1
-                if len(recent_alerts) < 8 and pred.get("predicted_label") in ("Anomaly", "Suspicious"):
+                if len(recent_alerts) < 8 and pred.get("predicted_label") in (
+                    "Anomaly",
+                    "Suspicious",
+                ):
                     recent_alerts.append(
                         {
                             "scan_id": int(row["id"]),
@@ -322,6 +374,72 @@ class WebHistoryStore:
             "recent_alerts": recent_alerts,
             "storage_size_bytes": self.db_path.stat().st_size if self.db_path.exists() else 0,
         }
+
+    def get_settings(self) -> dict[str, Any]:
+        settings = dict(DEFAULT_SETTINGS)
+        with self._connect() as conn:
+            rows = conn.execute("SELECT key, value_json FROM web_settings").fetchall()
+        for row in rows:
+            key = str(row["key"])
+            if key in DEFAULT_SETTINGS:
+                try:
+                    settings[key] = json.loads(row["value_json"])
+                except json.JSONDecodeError:
+                    continue
+        return settings
+
+    def get_public_settings(self) -> dict[str, Any]:
+        raw = self.get_settings()
+        api_key = str(raw.pop("external_ai_api_key", "") or "")
+        with self._connect() as conn:
+            count_row = conn.execute("SELECT COUNT(*) AS cnt FROM web_scans").fetchone()
+        return {
+            **raw,
+            "has_api_key": bool(api_key),
+            "api_key_masked": _mask_secret(api_key),
+            "storage_size_bytes": self.db_path.stat().st_size if self.db_path.exists() else 0,
+            "total_stored_scans": int(count_row["cnt"]) if count_row else 0,
+            "local_only_privacy": True,
+        }
+
+    def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        clear_key = bool(patch.pop("clear_api_key", False))
+        to_write: dict[str, Any] = {}
+
+        for key, value in patch.items():
+            if value is None or key not in DEFAULT_SETTINGS:
+                continue
+            if key == "external_ai_api_key":
+                # Only update when non-empty string provided; ignore blank submissions.
+                cleaned = str(value).strip()
+                if cleaned:
+                    to_write[key] = cleaned
+                continue
+            to_write[key] = value
+
+        if clear_key:
+            to_write["external_ai_api_key"] = ""
+
+        if to_write:
+            with self._connect() as conn:
+                for key, value in to_write.items():
+                    conn.execute(
+                        """
+                        INSERT INTO web_settings (key, value_json, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value_json = excluded.value_json,
+                            updated_at = excluded.updated_at
+                        """,
+                        (key, json.dumps(value), now),
+                    )
+        return self.get_public_settings()
+
+    def reset_settings(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM web_settings")
+        return self.get_public_settings()
 
     def delete_scan(self, scan_id: int) -> bool:
         with self._connect() as conn:

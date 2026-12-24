@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bugsentinel"
-version = "0.1.0"
-description = "BugSentinel AI — Intelligent Software Anomaly Detection & Root Cause Analysis (Phase 1: Core AI Detection Engine)"
+version = "1.0.0"
+description = "BugSentinel AI — Intelligent Software Anomaly Detection & Root Cause Analysis"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Rifat Bin Alam" }]

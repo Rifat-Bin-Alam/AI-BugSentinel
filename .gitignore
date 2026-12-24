@@ -38,13 +38,18 @@ outputs/*
 desktop_data/
 backend_data/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3
+.env
+.env.local
 desktop/build/
 desktop/dist/
 *.spec
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
 
 # Notebooks checkpoints
 .ipynb_checkpoints/

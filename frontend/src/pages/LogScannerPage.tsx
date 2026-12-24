@@ -1,11 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, FileText, Loader2, Sparkles, UploadCloud, X } from 'lucide-react'
+import {
+  AlertCircle,
+  Ban,
+  CheckCircle2,
+  FileText,
+  Loader2,
+  Sparkles,
+  UploadCloud,
+  X,
+} from 'lucide-react'
 import { api, ApiError } from '../api/client'
-import type { ScanJob } from '../api/types'
+import type { AppSettings, ScanJob } from '../api/types'
 import { BackendOfflineBanner } from '../components/ui'
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 interface LogScannerPageProps {
   backendOnline: boolean
+  settings?: AppSettings | null
   onScanComplete: (scanId: number) => void
   onRetryHealth: () => void
 }
@@ -18,21 +30,39 @@ function formatBytes(bytes: number): string {
 
 export function LogScannerPage({
   backendOnline,
+  settings,
   onScanComplete,
   onRetryHealth,
 }: LogScannerPageProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [dragActive, setDragActive] = useState(false)
-  const [operatingPoint, setOperatingPoint] = useState('balanced_f1')
-  const [maxLines, setMaxLines] = useState(0)
-  const [saveHistory, setSaveHistory] = useState(true)
+  const [operatingPoint, setOperatingPoint] = useState(
+    settings?.default_operating_point ?? 'balanced_f1',
+  )
+  const [maxLines, setMaxLines] = useState(settings?.default_max_lines ?? 0)
+  const [saveHistory, setSaveHistory] = useState(settings?.auto_save_history ?? true)
   const [job, setJob] = useState<ScanJob | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
 
   useEffect(() => {
-    if (!job || job.status === 'completed' || job.status === 'failed') return
+    if (!settings) return
+    setOperatingPoint(settings.default_operating_point)
+    setMaxLines(settings.default_max_lines)
+    setSaveHistory(settings.auto_save_history)
+  }, [settings?.default_operating_point, settings?.default_max_lines, settings?.auto_save_history])
+
+  useEffect(() => {
+    if (
+      !job ||
+      job.status === 'completed' ||
+      job.status === 'failed' ||
+      job.status === 'cancelled'
+    ) {
+      return
+    }
     const timer = window.setInterval(async () => {
       try {
         const updated = await api.getJobStatus(job.job_id)
@@ -40,8 +70,14 @@ export function LogScannerPage({
         if (updated.status === 'failed') {
           setError(updated.error || 'Log scanning job failed.')
         }
+        if (updated.status === 'cancelled' || updated.status === 'completed' || updated.status === 'failed') {
+          setCancelling(false)
+        }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Lost connection while polling scan progress.')
+        setError(
+          err instanceof Error ? err.message : 'Lost connection while polling scan progress.',
+        )
+        setCancelling(false)
         window.clearInterval(timer)
       }
     }, 350)
@@ -52,13 +88,20 @@ export function LogScannerPage({
     setError(null)
     setJob(null)
     if (!file) return
-    const ext = file.name.toLowerCase().slice(file.name.lastIndexOf('.'))
+    const dot = file.name.lastIndexOf('.')
+    const ext = dot >= 0 ? file.name.toLowerCase().slice(dot) : ''
     if (ext !== '.log' && ext !== '.txt') {
       setError(`Unsupported file type "${ext || 'unknown'}". Upload a .log or .txt file.`)
       return
     }
     if (file.size === 0) {
       setError('Selected file is empty (0 bytes). Choose a log file with content.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError(
+        `File exceeds maximum allowed size (${formatBytes(file.size)} > 50.00 MiB). Split or sample the log first.`,
+      )
       return
     }
     setSelectedFile(file)
@@ -68,15 +111,12 @@ export function LogScannerPage({
     if (!selectedFile) return
     setError(null)
     setSubmitting(true)
+    setCancelling(false)
     try {
       const created = await api.uploadLog(selectedFile, operatingPoint, maxLines, saveHistory)
       setJob(created)
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : 'Failed to submit log file to backend.',
-      )
+      setError(err instanceof ApiError ? err.message : 'Failed to submit log file to backend.')
     } finally {
       setSubmitting(false)
     }
@@ -85,6 +125,7 @@ export function LogScannerPage({
   const startSampleScan = async () => {
     setError(null)
     setSubmitting(true)
+    setCancelling(false)
     try {
       const created = await api.scanSample(operatingPoint, maxLines, saveHistory)
       setJob(created)
@@ -95,7 +136,22 @@ export function LogScannerPage({
     }
   }
 
-  const running = submitting || (job !== null && (job.status === 'queued' || job.status === 'running'))
+  const handleCancel = async () => {
+    if (!job) return
+    setCancelling(true)
+    try {
+      const updated = await api.cancelJob(job.job_id)
+      setJob(updated)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to cancel scan job.')
+      setCancelling(false)
+    }
+  }
+
+  const running =
+    submitting ||
+    (job !== null &&
+      (job.status === 'queued' || job.status === 'running' || job.status === 'cancelling'))
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -104,13 +160,15 @@ export function LogScannerPage({
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-white">Log Scanner</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Upload a real HDFS or generic application log file (max 50 MiB). Analysis runs
+          Upload a real HDFS or generic application log file (max 50 MiB). Analysis runs locally and
           asynchronously through the validated Python ML engine.
         </p>
       </div>
 
       {/* Drop Zone */}
       <div
+        role="region"
+        aria-label="Log file upload drop zone"
         onDragOver={(e) => {
           e.preventDefault()
           setDragActive(true)
@@ -132,7 +190,10 @@ export function LogScannerPage({
           type="file"
           accept=".log,.txt"
           className="hidden"
-          onChange={(e) => handleFilePick(e.target.files?.[0] ?? null)}
+          onChange={(e) => {
+            handleFilePick(e.target.files?.[0] ?? null)
+            e.target.value = ''
+          }}
         />
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600/25 to-violet-600/25 ring-1 ring-blue-400/30">
           <UploadCloud className="h-7 w-7 text-blue-300" />
@@ -140,7 +201,8 @@ export function LogScannerPage({
         <h3 className="text-base font-semibold text-white">Drag and drop your log file here</h3>
         <p className="mt-1 text-xs text-slate-400">
           Supported formats: <code className="text-slate-300">.log</code> and{' '}
-          <code className="text-slate-300">.txt</code> (plain UTF-8 text; never executed)
+          <code className="text-slate-300">.txt</code> (plain UTF-8 text, max 50 MiB; never
+          executed)
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <button
@@ -180,6 +242,7 @@ export function LogScannerPage({
               setError(null)
             }}
             disabled={running}
+            aria-label="Remove selected file"
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -190,12 +253,16 @@ export function LogScannerPage({
       {/* Options Card */}
       <div className="glass-panel grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-400">
+          <label
+            htmlFor="scanner-op-point"
+            className="mb-1.5 block text-xs font-medium text-slate-400"
+          >
             Operating Point
           </label>
           <select
+            id="scanner-op-point"
             value={operatingPoint}
-            onChange={(e) => setOperatingPoint(e.target.value)}
+            onChange={(e) => setOperatingPoint(e.target.value as typeof operatingPoint)}
             disabled={running}
             className="input-glass w-full"
           >
@@ -206,10 +273,14 @@ export function LogScannerPage({
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-400">
+          <label
+            htmlFor="scanner-max-lines"
+            className="mb-1.5 block text-xs font-medium text-slate-400"
+          >
             Max Lines (0 = entire file)
           </label>
           <input
+            id="scanner-max-lines"
             type="number"
             min={0}
             max={5000000}
@@ -235,8 +306,18 @@ export function LogScannerPage({
         </div>
       </div>
 
-      {/* Run button */}
-      <div className="flex justify-end">
+      {/* Run / Cancel buttons */}
+      <div className="flex justify-end gap-3">
+        {job && (job.status === 'queued' || job.status === 'running' || job.status === 'cancelling') && (
+          <button
+            onClick={handleCancel}
+            disabled={cancelling || job.status === 'cancelling'}
+            className="btn-danger px-5 py-2.5"
+          >
+            <Ban className="h-4 w-4" />
+            <span>{job.status === 'cancelling' || cancelling ? 'Cancelling...' : 'Cancel Scan'}</span>
+          </button>
+        )}
         <button
           onClick={startUploadScan}
           disabled={!selectedFile || running || !backendOnline}
@@ -255,7 +336,10 @@ export function LogScannerPage({
 
       {/* Error feedback */}
       {error && (
-        <div className="flex items-start gap-3 rounded-2xl border border-rose-500/35 bg-rose-950/35 p-4 text-sm text-rose-200">
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-rose-500/35 bg-rose-950/35 p-4 text-sm text-rose-200"
+        >
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
           <div>{error}</div>
         </div>
@@ -270,6 +354,8 @@ export function LogScannerPage({
                 <CheckCircle2 className="h-5 w-5 text-emerald-400" />
               ) : job.status === 'failed' ? (
                 <AlertCircle className="h-5 w-5 text-rose-400" />
+              ) : job.status === 'cancelled' ? (
+                <Ban className="h-5 w-5 text-amber-400" />
               ) : (
                 <Loader2 className="h-5 w-5 animate-spin text-blue-400" />
               )}
@@ -283,7 +369,13 @@ export function LogScannerPage({
 
           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-500 transition-all duration-300"
+              className={`h-full rounded-full transition-all duration-300 ${
+                job.status === 'cancelled'
+                  ? 'bg-amber-400'
+                  : job.status === 'failed'
+                    ? 'bg-rose-500'
+                    : 'bg-gradient-to-r from-blue-500 to-violet-500'
+              }`}
               style={{ width: `${job.progress}%` }}
             />
           </div>

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, CheckCircle2, ClipboardList, Layers, Terminal, X } from 'lucide-react'
 import type { DetectionDetailResponse } from '../api/types'
@@ -11,6 +12,16 @@ interface DetailDrawerProps {
 
 export function DetailDrawer({ detail, loading, onClose }: DetailDrawerProps) {
   const open = loading || detail !== null
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
   const rec = detail?.record
   const exp = detail?.explanation_detail
   const thr = detail?.operating_point?.anomaly_threshold
@@ -33,6 +44,9 @@ export function DetailDrawer({ detail, loading, onClose }: DetailDrawerProps) {
             className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
           />
           <motion.aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detection detail inspector"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -56,6 +70,7 @@ export function DetailDrawer({ detail, loading, onClose }: DetailDrawerProps) {
               </div>
               <button
                 onClick={onClose}
+                aria-label="Close detection details panel"
                 className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-5 w-5" />

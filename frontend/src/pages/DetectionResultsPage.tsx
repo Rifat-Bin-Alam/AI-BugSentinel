@@ -1,24 +1,28 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpDown, ChevronLeft, ChevronRight, Download, Search } from 'lucide-react'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type {
   DetectionDetailResponse,
   PaginatedResults,
   ScanHistoryItem,
 } from '../api/types'
 import { DetailDrawer } from '../components/DetailDrawer'
-import { Badge } from '../components/ui'
+import { BackendOfflineBanner, Badge } from '../components/ui'
 
 interface DetectionResultsPageProps {
   initialScanId: number | null
   initialEntityId: string | null
+  defaultPageSize?: number
   onClearInitialEntity: () => void
+  onRetryHealth: () => void
 }
 
 export function DetectionResultsPage({
   initialScanId,
   initialEntityId,
+  defaultPageSize = 50,
   onClearInitialEntity,
+  onRetryHealth,
 }: DetectionResultsPageProps) {
   const [scans, setScans] = useState<ScanHistoryItem[]>([])
   const [scanId, setScanId] = useState<number | null>(initialScanId)
@@ -29,10 +33,16 @@ export function DetectionResultsPage({
   const [sortBy, setSortBy] = useState('anomaly_score')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(defaultPageSize)
   const [results, setResults] = useState<PaginatedResults | null>(null)
   const [loading, setLoading] = useState(false)
+  const [offline, setOffline] = useState(false)
   const [detail, setDetail] = useState<DetectionDetailResponse | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+
+  useEffect(() => {
+    setPageSize(defaultPageSize)
+  }, [defaultPageSize])
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -42,16 +52,23 @@ export function DetectionResultsPage({
     return () => window.clearTimeout(t)
   }, [search])
 
-  useEffect(() => {
+  const loadScans = () => {
     api
       .listHistory(true)
       .then((res) => {
+        setOffline(false)
         setScans(res.items)
         if (!scanId && res.items.length > 0) {
           setScanId(initialScanId ?? res.items[0].id)
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (err instanceof ApiError && err.isOffline) setOffline(true)
+      })
+  }
+
+  useEffect(() => {
+    loadScans()
   }, [])
 
   useEffect(() => {
@@ -65,17 +82,23 @@ export function DetectionResultsPage({
       .getResults({
         scanId,
         page,
-        pageSize: 50,
+        pageSize,
         search: debouncedSearch,
         label: labelFilter,
         severity: severityFilter,
         sortBy,
         sortDir,
       })
-      .then(setResults)
-      .catch(() => setResults(null))
+      .then((res) => {
+        setOffline(false)
+        setResults(res)
+      })
+      .catch((err) => {
+        if (err instanceof ApiError && err.isOffline) setOffline(true)
+        setResults(null)
+      })
       .finally(() => setLoading(false))
-  }, [scanId, page, debouncedSearch, labelFilter, severityFilter, sortBy, sortDir])
+  }, [scanId, page, pageSize, debouncedSearch, labelFilter, severityFilter, sortBy, sortDir])
 
   useEffect(() => {
     if (scanId && initialEntityId) {
@@ -90,6 +113,8 @@ export function DetectionResultsPage({
     try {
       const res = await api.getDetail(targetScanId, entityId)
       setDetail(res)
+    } catch (err) {
+      if (err instanceof ApiError && err.isOffline) setOffline(true)
     } finally {
       setDetailLoading(false)
     }
@@ -107,12 +132,21 @@ export function DetectionResultsPage({
 
   return (
     <div className="space-y-5">
+      {offline && (
+        <BackendOfflineBanner
+          onRetry={() => {
+            onRetryHealth()
+            loadScans()
+          }}
+        />
+      )}
+
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-white">Detection Results</h2>
           <p className="mt-1 text-sm text-slate-400">
-            Server-paginated results table. Click any session row to inspect ML evidence and
-            root-cause hypotheses.
+            Server-paginated results table. Click any session row (or press Enter) to inspect ML
+            evidence and root-cause hypotheses.
           </p>
         </div>
 
@@ -136,6 +170,7 @@ export function DetectionResultsPage({
       <div className="glass-panel grid grid-cols-1 gap-3 p-4 md:grid-cols-12">
         <div className="md:col-span-3">
           <select
+            aria-label="Select scan"
             value={scanId ?? ''}
             onChange={(e) => {
               setScanId(Number(e.target.value) || null)
@@ -152,9 +187,10 @@ export function DetectionResultsPage({
           </select>
         </div>
 
-        <div className="relative md:col-span-5">
+        <div className="relative md:col-span-4">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
           <input
+            aria-label="Search detection results"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search session ID, explanation, or message..."
@@ -164,6 +200,7 @@ export function DetectionResultsPage({
 
         <div className="md:col-span-2">
           <select
+            aria-label="Filter by label"
             value={labelFilter}
             onChange={(e) => {
               setLabelFilter(e.target.value)
@@ -180,6 +217,7 @@ export function DetectionResultsPage({
 
         <div className="md:col-span-2">
           <select
+            aria-label="Filter by severity"
             value={severityFilter}
             onChange={(e) => {
               setSeverityFilter(e.target.value)
@@ -192,6 +230,22 @@ export function DetectionResultsPage({
             <option value="High">High</option>
             <option value="Medium">Medium</option>
             <option value="Low">Low</option>
+          </select>
+        </div>
+
+        <div className="md:col-span-1">
+          <select
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value))
+              setPage(1)
+            }}
+            className="input-glass w-full px-2"
+          >
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
           </select>
         </div>
       </div>
@@ -259,8 +313,15 @@ export function DetectionResultsPage({
                 results.items.map((r) => (
                   <tr
                     key={r.entity_id}
+                    tabIndex={0}
                     onClick={() => scanId && openDetail(scanId, r.entity_id)}
-                    className="cursor-pointer transition hover:bg-blue-500/10"
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ' ') && scanId) {
+                        e.preventDefault()
+                        openDetail(scanId, r.entity_id)
+                      }
+                    }}
+                    className="cursor-pointer transition hover:bg-blue-500/10 focus:bg-blue-500/15 focus:outline-none"
                   >
                     <td className="px-4 py-3 font-mono font-medium text-slate-100">
                       {r.entity_id}

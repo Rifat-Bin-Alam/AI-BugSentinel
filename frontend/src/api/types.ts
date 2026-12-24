@@ -5,7 +5,41 @@ export type PageKey =
   | 'simulation'
   | 'insights'
   | 'history'
+  | 'settings'
   | 'about'
+
+export interface AppSettings {
+  default_operating_point: 'high_recall' | 'balanced_f1' | 'high_precision'
+  default_page_size: 25 | 50 | 100
+  default_max_lines: number
+  auto_save_history: boolean
+  show_synthetic_in_history: boolean
+  reduced_motion: boolean
+  external_ai_enabled: boolean
+  external_ai_provider: 'none' | 'openai_compatible' | 'ollama_local'
+  external_ai_endpoint: string
+  external_ai_model: string
+  has_api_key: boolean
+  api_key_masked: string
+  storage_size_bytes: number
+  total_stored_scans: number
+  local_only_privacy: boolean
+}
+
+export interface SettingsUpdatePayload {
+  default_operating_point?: 'high_recall' | 'balanced_f1' | 'high_precision'
+  default_page_size?: 25 | 50 | 100
+  default_max_lines?: number
+  auto_save_history?: boolean
+  show_synthetic_in_history?: boolean
+  reduced_motion?: boolean
+  external_ai_enabled?: boolean
+  external_ai_provider?: 'none' | 'openai_compatible' | 'ollama_local'
+  external_ai_endpoint?: string
+  external_ai_model?: string
+  external_ai_api_key?: string
+  clear_api_key?: boolean
+}
 
 export interface HealthResponse {
   status: 'ok' | 'degraded'
@@ -99,7 +133,7 @@ export interface ScanJob {
   mode?: 'async' | 'sync'
   job_id: string
   filename: string
-  status: 'queued' | 'running' | 'completed' | 'failed'
+  status: 'queued' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'failed'
   progress: number
   message: string
   scan_id: number | null

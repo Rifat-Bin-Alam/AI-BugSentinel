@@ -1,4 +1,5 @@
 import type {
+  AppSettings,
   DashboardSummary,
   DetectionDetailResponse,
   HealthResponse,
@@ -6,6 +7,7 @@ import type {
   PaginatedResults,
   ScanHistoryItem,
   ScanJob,
+  SettingsUpdatePayload,
   SimulationRunResponse,
   SimulationScenario,
 } from './types'
@@ -35,13 +37,22 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     let detail = `Request failed (${response.status})`
+    let parsedJson = false
     try {
       const data = await response.json()
+      parsedJson = true
       if (typeof data?.detail === 'string') detail = data.detail
     } catch {
-      // ignore non-JSON body
+      // Non-JSON 5xx responses occur when Vite's dev proxy cannot reach localhost:8000.
     }
-    throw new ApiError(detail, response.status, response.status === 502 || response.status === 504)
+    const isOffline =
+      response.status === 502 ||
+      response.status === 504 ||
+      (response.status >= 500 && !parsedJson)
+    if (isOffline) {
+      detail = 'Unable to reach the BugSentinel FastAPI backend on localhost:8000.'
+    }
+    throw new ApiError(detail, response.status, isOffline)
   }
   return response.json() as Promise<T>
 }
@@ -53,6 +64,17 @@ export const api = {
     request<DashboardSummary>(`/api/dashboard/summary?include_synthetic=${includeSynthetic}`),
 
   getModelInfo: () => request<ModelInfo>('/api/model/info'),
+
+  getSettings: () => request<AppSettings>('/api/settings'),
+
+  updateSettings: (payload: SettingsUpdatePayload) =>
+    request<AppSettings>('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  resetSettings: () => request<AppSettings>('/api/settings/reset', { method: 'POST' }),
 
   uploadLog: (
     file: File,
@@ -83,10 +105,17 @@ export const api = {
 
   getJobStatus: (jobId: string) => request<ScanJob>(`/api/scans/jobs/${encodeURIComponent(jobId)}`),
 
-  listHistory: (includeSynthetic = true) =>
-    request<{ items: ScanHistoryItem[]; total: number }>(
-      `/api/history?include_synthetic=${includeSynthetic}&limit=150`,
-    ),
+  cancelJob: (jobId: string) =>
+    request<ScanJob>(`/api/scans/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }),
+
+  listHistory: (includeSynthetic = true, search = '') => {
+    const qs = new URLSearchParams({
+      include_synthetic: String(includeSynthetic),
+      limit: '150',
+      search,
+    })
+    return request<{ items: ScanHistoryItem[]; total: number }>(`/api/history?${qs.toString()}`)
+  },
 
   getResults: (params: {
     scanId: number

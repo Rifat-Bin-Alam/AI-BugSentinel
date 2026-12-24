@@ -5,8 +5,8 @@ export function AboutPage() {
   const stack = [
     { group: 'Frontend', items: 'React, TypeScript, Vite, Tailwind CSS, Framer Motion, Recharts, Lucide' },
     { group: 'Backend API', items: 'Python 3.13, FastAPI, Uvicorn, Pydantic v2, SQLite' },
-    { group: 'ML Engine', items: 'scikit-learn (Random Forest v2, Isolation Forest), pandas, NumPy, SciPy' },
-    { group: 'Dataset', items: 'LogHub HDFS_v1 (11.17M raw lines · 575,061 blocks · 38.7h trace)' },
+    { group: 'ML Engine', items: 'scikit-learn (random_forest_v2 · v2.0-20261222_070543 · 255 features), Isolation Forest baseline, pandas, NumPy, SciPy' },
+    { group: 'Dataset', items: 'LogHub HDFS_v1 (11.17M raw lines · 575,061 blocks · 38.7h trace · 71,883 stride-8 benchmark blocks)' },
   ]
 
   return (
@@ -19,7 +19,7 @@ export function AboutPage() {
           <div>
             <div className="flex items-center gap-2.5">
               <h2 className="text-2xl font-extrabold tracking-tight text-white">BugSentinel AI</h2>
-              <Badge tone="blue">v2.1.0 Web</Badge>
+              <Badge tone="blue">v1.0.0 Web</Badge>
             </div>
             <p className="text-sm font-medium text-blue-300">
               AI-powered debugging intelligence for developers.
